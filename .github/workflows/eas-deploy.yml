@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run typecheck
@@ -43,24 +43,31 @@ jobs:
     needs: test-before-deploy
     runs-on: ubuntu-latest
     env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      EAS_PROJECT_ID: ${{ secrets.EAS_PROJECT_ID }}
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN || secrets.DEVELOPER_TOKEN }}
+      EAS_PROJECT_ID: ${{ secrets.EAS_PROJECT_ID || '3598212d-4fe4-4621-9560-0b0ae8db3b9d' }}
 
     steps:
+      - name: Verify Expo token secret is configured
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Missing EXPO_TOKEN (or DEVELOPER_TOKEN) secret in GitHub Actions!"
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Setup Expo & EAS CLI
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
+          token: ${{ secrets.EXPO_TOKEN || secrets.DEVELOPER_TOKEN }}
 
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
