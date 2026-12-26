@@ -42,7 +42,7 @@ function resolveGoogleServicesFile(variant) {
   return undefined;
 }
 
-const DEFAULT_EAS_PROJECT_ID = '3598212d-4fe4-4621-9560-0b0ae8db3b9d';
+const DEFAULT_EAS_PROJECT_ID = 'b615e752-02d7-4b92-9b91-3b95b599888e';
 
 module.exports = ({ config }) => {
   const current = VARIANT_CONFIG[APP_VARIANT];
@@ -101,7 +101,8 @@ module.exports = ({ config }) => {
   return {
     ...config,
     name: current.name,
-    slug: 'ajayindustry',
+    owner: 'devajays-team',
+    slug: 'filemanager',
     scheme: current.scheme,
     version: '1.0.0',
     orientation: 'portrait',
