@@ -1,0 +1,312 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { Image } from 'expo-image';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '@/theme/colors';
+import { useAppStore } from '@/store/useAppStore';
+import { formatBytes, formatRelativeDate } from '@/utils/format';
+
+export default function ReviewBinModal() {
+  const theme = useTheme();
+  const reviewBin = useAppStore((s) => s.reviewBin);
+  const restoreFromReviewBin = useAppStore((s) => s.restoreFromReviewBin);
+  const restoreAllReviewBin = useAppStore((s) => s.restoreAllReviewBin);
+  const commitReviewBinDeletion = useAppStore((s) => s.commitReviewBinDeletion);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const [deleting, setDeleting] = useState(false);
+
+  const totalBytes = useMemo(
+    () => reviewBin.reduce((sum, item) => sum + item.sizeBytes, 0),
+    [reviewBin]
+  );
+
+  const handleConfirmDelete = () => {
+    if (reviewBin.length === 0 || deleting) return;
+    Alert.alert(
+      'Delete Queued Files?',
+      `Permanently remove ${reviewBin.length} item${reviewBin.length === 1 ? '' : 's'} and free ~${formatBytes(totalBytes)}? Android will ask once for batch confirmation.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: `Delete (${formatBytes(totalBytes)})`,
+          style: 'destructive',
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              const res = await commitReviewBinDeletion();
+              showToast(`Freed ${formatBytes(res.freedBytes)} (${res.deletedCount} deleted)`);
+              router.back();
+            } catch {
+              showToast('Deletion cancelled or denied by system');
+            } finally {
+              setDeleting(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'bottom']}>
+      <View style={[styles.header, { borderBottomColor: theme.border }]}>
+        <Pressable style={styles.iconBtn} onPress={() => router.back()}>
+          <Ionicons name="close" size={24} color={theme.text} />
+        </Pressable>
+
+        <View style={styles.headerTitleBox}>
+          <Text style={[styles.title, { color: theme.text }]}>Review Bin</Text>
+          <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+            {reviewBin.length} queued • {formatBytes(totalBytes)} reclaimable
+          </Text>
+        </View>
+
+        {reviewBin.length > 0 ? (
+          <Pressable onPress={restoreAllReviewBin} hitSlop={8}>
+            <Text style={[styles.restoreAllText, { color: theme.primary }]}>Restore All</Text>
+          </Pressable>
+        ) : (
+          <View style={{ width: 64 }} />
+        )}
+      </View>
+
+      {reviewBin.length === 0 ? (
+        <View style={styles.emptyState}>
+          <View style={[styles.emptyIcon, { backgroundColor: theme.surfaceElevated }]}>
+            <Ionicons name="checkmark-circle-outline" size={44} color={theme.success} />
+          </View>
+          <Text style={[styles.emptyTitle, { color: theme.text }]}>Review Bin is Empty</Text>
+          <Text style={[styles.emptySub, { color: theme.textMuted }]}>
+            Swipe left on photos, videos, or queue files from Folders. Everything lands here first
+            so you can double-check before deleting in one batch.
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          data={reviewBin}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item }) => (
+            <View
+              style={[
+                styles.rowCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              {item.mediaType === 'file' ? (
+                <View style={[styles.thumbPlaceholder, { backgroundColor: theme.surfaceElevated }]}>
+                  <Ionicons name="document-outline" size={24} color={theme.primary} />
+                </View>
+              ) : (
+                <View style={styles.thumbWrap}>
+                  <Image
+                    source={{ uri: item.uri }}
+                    style={styles.thumb}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                  />
+                  {item.mediaType === 'video' && (
+                    <View style={styles.videoTag}>
+                      <Ionicons name="play" size={10} color="#FFFFFF" />
+                    </View>
+                  )}
+                </View>
+              )}
+
+              <View style={styles.rowInfo}>
+                <Text style={[styles.filename, { color: theme.text }]} numberOfLines={1}>
+                  {item.filename}
+                </Text>
+                <Text style={[styles.meta, { color: theme.textMuted }]}>
+                  {formatBytes(item.sizeBytes)} • Queued {formatRelativeDate(item.queuedAt)}
+                </Text>
+              </View>
+
+              <Pressable
+                style={[styles.restoreBtn, { backgroundColor: theme.surfaceElevated }]}
+                onPress={() => restoreFromReviewBin(item.id)}
+              >
+                <Ionicons name="arrow-undo" size={16} color={theme.text} />
+                <Text style={[styles.restoreBtnText, { color: theme.text }]}>Keep</Text>
+              </Pressable>
+            </View>
+          )}
+        />
+      )}
+
+      {reviewBin.length > 0 && (
+        <View style={[styles.footer, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
+          <Pressable
+            style={[styles.confirmBtn, { backgroundColor: theme.danger, opacity: deleting ? 0.7 : 1 }]}
+            onPress={handleConfirmDelete}
+            disabled={deleting}
+          >
+            {deleting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Ionicons name="trash" size={20} color="#FFFFFF" />
+                <Text style={styles.confirmBtnText}>
+                  Delete {reviewBin.length} Items • Free {formatBytes(totalBytes)}
+                </Text>
+              </>
+            )}
+          </Pressable>
+        </View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitleBox: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  title: {
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  subtitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  restoreAllText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  listContent: {
+    padding: 16,
+    gap: 10,
+  },
+  rowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  thumbWrap: {
+    width: 54,
+    height: 54,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#0F172A',
+  },
+  thumb: {
+    width: '100%',
+    height: '100%',
+  },
+  videoTag: {
+    position: 'absolute',
+    right: 4,
+    bottom: 4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbPlaceholder: {
+    width: 54,
+    height: 54,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowInfo: {
+    flex: 1,
+    gap: 3,
+  },
+  filename: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  meta: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  restoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  restoreBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  emptyState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    gap: 12,
+  },
+  emptyIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  emptySub: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  footer: {
+    padding: 16,
+    borderTopWidth: 1,
+  },
+  confirmBtn: {
+    height: 54,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  confirmBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+});

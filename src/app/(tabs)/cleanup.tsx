@@ -1,0 +1,597 @@
+import React, { useMemo } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { SwipeVaultNative } from 'swipevault-native';
+import { useTheme } from '@/theme/colors';
+import { useAppStore } from '@/store/useAppStore';
+import { buildWidgetStatusMessage } from '@/services/storageService';
+import { sendTestCleanupReminder } from '@/services/reminderService';
+import { formatBytes, formatRelativeDate, formatTime } from '@/utils/format';
+import type { ReminderFrequency } from '@/types/media';
+
+const FREQUENCIES: { id: ReminderFrequency; label: string }[] = [
+  { id: 'off', label: 'Off' },
+  { id: 'daily', label: 'Daily' },
+  { id: 'every3days', label: 'Every 3 Days' },
+  { id: 'weekly', label: 'Weekly' },
+];
+
+const THRESHOLDS = [75, 80, 85, 90];
+
+export default function WidgetAndRemindersScreen() {
+  const theme = useTheme();
+  const storageStats = useAppStore((s) => s.storageStats);
+  const junkScan = useAppStore((s) => s.junkScan);
+  const reviewBin = useAppStore((s) => s.reviewBin);
+  const cleanupHistory = useAppStore((s) => s.cleanupHistory);
+  const settings = useAppStore((s) => s.settings);
+
+  const updateSetting = useAppStore((s) => s.updateSetting);
+  const syncWidgetNow = useAppStore((s) => s.syncWidgetNow);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const usedPercent = Math.round(storageStats?.usedPercent ?? 0);
+  const junkBytes = junkScan?.totalReclaimableBytes ?? 0;
+
+  const widgetMessage = useMemo(() => {
+    if (!storageStats) return 'Keep your phone fast — quick cleanup';
+    return buildWidgetStatusMessage(storageStats, junkBytes, reviewBin.length);
+  }, [storageStats, junkBytes, reviewBin.length]);
+
+  const widgetStatusBadge =
+    usedPercent >= 85 ? 'LOW SPACE' : usedPercent >= 70 ? 'CLEANUP DUE' : 'HEALTHY';
+
+  const handlePinWidget = async () => {
+    if (Platform.OS !== 'android') {
+      showToast('Android Home-Screen Widget is available on Android devices');
+      return;
+    }
+    const pinned = await SwipeVaultNative.requestPinWidget();
+    if (pinned) {
+      showToast('Confirm on your Android home screen to pin the widget!');
+    } else {
+      showToast('Long-press your Home Screen > Widgets > SwipeVault');
+    }
+  };
+
+  const handleSyncWidget = async () => {
+    const synced = await syncWidgetNow();
+    showToast(
+      synced
+        ? 'Home-Screen Widget refreshed with live storage stats!'
+        : 'Widget stats saved (pin widget on Android device to view)'
+    );
+  };
+
+  const handleTestReminder = async () => {
+    const sent = await sendTestCleanupReminder();
+    showToast(
+      sent
+        ? 'Test cleanup reminder sent!'
+        : 'Allow notification permission to test reminders'
+    );
+  };
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        <View>
+          <Text style={[styles.title, { color: theme.text }]}>Widget & Reminders</Text>
+          <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+            Keep your phone fast with a live home-screen widget & smart cleanup alerts
+          </Text>
+        </View>
+
+        {/* Live Android Home-Screen Widget Preview */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Android Home-Screen Widget
+          </Text>
+
+          <View style={styles.widgetPreviewCard}>
+            <View style={styles.widgetTopRow}>
+              <Text style={styles.widgetBrand}>SwipeVault</Text>
+              <View style={styles.widgetBadge}>
+                <Text style={styles.widgetBadgeText}>{widgetStatusBadge}</Text>
+              </View>
+            </View>
+
+            <Text style={styles.widgetFreeSpace}>
+              {storageStats ? `${formatBytes(storageStats.freeBytes)} free` : '-- free'}
+            </Text>
+            <Text style={styles.widgetSubDetail}>
+              {storageStats
+                ? `${formatBytes(storageStats.usedBytes)} used of ${formatBytes(
+                    storageStats.totalBytes
+                  )} (${usedPercent}%)`
+                : 'Calculating device storage...'}
+            </Text>
+
+            <View style={styles.widgetProgressTrack}>
+              <LinearGradient
+                colors={['#6366F1', '#EC4899']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={[styles.widgetProgressFill, { width: `${Math.min(usedPercent, 100)}%` }]}
+              />
+            </View>
+
+            <Text style={styles.widgetReminder} numberOfLines={1}>
+              {widgetMessage}
+            </Text>
+
+            <View style={styles.widgetButtons}>
+              <Pressable style={styles.widgetBtnPrimary} onPress={() => router.push('/')}>
+                <Text style={styles.widgetBtnPrimaryText}>Swipe Clean</Text>
+              </Pressable>
+              <Pressable style={styles.widgetBtnSecondary} onPress={() => router.push('/storage')}>
+                <Text style={styles.widgetBtnSecondaryText}>Clear Junk</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.widgetCtaRow}>
+            <Pressable
+              style={[styles.primaryCta, { backgroundColor: theme.primary }]}
+              onPress={handlePinWidget}
+            >
+              <Ionicons name="add-circle" size={18} color="#FFFFFF" />
+              <Text style={styles.primaryCtaText}>Pin Widget to Home Screen</Text>
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.iconCta,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+              onPress={handleSyncWidget}
+            >
+              <Ionicons name="refresh" size={19} color={theme.text} />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Scheduled Cleanup Reminders */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
+          <View style={styles.cardHeaderRow}>
+            <View style={[styles.cardIcon, { backgroundColor: theme.primarySoft }]}>
+              <Ionicons name="notifications" size={20} color={theme.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>
+                Junk & Cache Reminder Schedule
+              </Text>
+              <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+                Reminds you at {formatTime(settings.reminderHour, settings.reminderMinute)} offline
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.chipGrid}>
+            {FREQUENCIES.map((freq) => {
+              const active = settings.reminderFrequency === freq.id;
+              return (
+                <Pressable
+                  key={freq.id}
+                  style={[
+                    styles.choiceChip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.surfaceElevated,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
+                  onPress={() => updateSetting('reminderFrequency', freq.id)}
+                >
+                  <Text
+                    style={[
+                      styles.choiceChipText,
+                      { color: active ? '#FFFFFF' : theme.textSecondary },
+                    ]}
+                  >
+                    {freq.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+          <Text style={[styles.subLabel, { color: theme.textSecondary }]}>
+            Low-Storage Auto Alert Threshold
+          </Text>
+          <View style={styles.chipGrid}>
+            {THRESHOLDS.map((pct) => {
+              const active = settings.lowStorageThresholdPercent === pct;
+              return (
+                <Pressable
+                  key={pct}
+                  style={[
+                    styles.choiceChip,
+                    {
+                      backgroundColor: active ? theme.danger : theme.surfaceElevated,
+                      borderColor: active ? theme.danger : theme.border,
+                    },
+                  ]}
+                  onPress={() => updateSetting('lowStorageThresholdPercent', pct)}
+                >
+                  <Text
+                    style={[
+                      styles.choiceChipText,
+                      { color: active ? '#FFFFFF' : theme.textSecondary },
+                    ]}
+                  >
+                    {pct}% Full
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Pressable
+            style={[
+              styles.testNotifBtn,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={handleTestReminder}
+          >
+            <Ionicons name="paper-plane-outline" size={16} color={theme.primary} />
+            <Text style={[styles.testNotifText, { color: theme.text }]}>
+              Send Test Cleanup Reminder
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* Swipe Experience Preferences */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
+          <Text style={[styles.cardTitle, { color: theme.text }]}>App Preferences</Text>
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.switchLabel, { color: theme.text }]}>Haptic Feedback</Text>
+              <Text style={[styles.switchHint, { color: theme.textMuted }]}>
+                Tactile vibration when swiping to delete, keep, or like
+              </Text>
+            </View>
+            <Switch
+              value={settings.hapticsEnabled}
+              onValueChange={(v) => updateSetting('hapticsEnabled', v)}
+              trackColor={{ false: theme.surfaceMuted, true: theme.primary }}
+            />
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.switchLabel, { color: theme.text }]}>Auto-Play Videos</Text>
+              <Text style={[styles.switchHint, { color: theme.textMuted }]}>
+                Silently loop videos in Swipe Deck & Reels mode
+              </Text>
+            </View>
+            <Switch
+              value={settings.autoPlayVideos}
+              onValueChange={(v) => updateSetting('autoPlayVideos', v)}
+              trackColor={{ false: theme.surfaceMuted, true: theme.primary }}
+            />
+          </View>
+        </View>
+
+        {/* Cleanup History Log */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent Cleanups</Text>
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            {cleanupHistory.length === 0 ? (
+              <Text style={[styles.emptyHistory, { color: theme.textMuted }]}>
+                No cleanup sessions recorded yet. Swipe left on unused photos or run a junk scan
+                to start tracking freed storage!
+              </Text>
+            ) : (
+              cleanupHistory.slice(0, 8).map((rec, idx) => (
+                <View
+                  key={rec.id}
+                  style={[
+                    styles.historyRow,
+                    idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
+                  ]}
+                >
+                  <View style={[styles.historyDot, { backgroundColor: theme.successSoft }]}>
+                    <Ionicons name="checkmark" size={14} color={theme.success} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.historyTitle, { color: theme.text }]}>
+                      {rec.category} • {rec.filesDeleted} item{rec.filesDeleted === 1 ? '' : 's'}
+                    </Text>
+                    <Text style={[styles.historySub, { color: theme.textMuted }]}>
+                      {formatRelativeDate(rec.createdAt)}
+                    </Text>
+                  </View>
+                  <Text style={[styles.historyBytes, { color: theme.success }]}>
+                    +{formatBytes(rec.bytesFreed)}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 36,
+    gap: 16,
+  },
+  title: {
+    fontSize: 23,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+  subtitle: {
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  section: {
+    gap: 10,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  widgetPreviewCard: {
+    backgroundColor: '#0F172A',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    padding: 16,
+    gap: 6,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  widgetTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  widgetBrand: {
+    color: '#F8FAFC',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  widgetBadge: {
+    backgroundColor: '#1E1B4B',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  widgetBadgeText: {
+    color: '#A5B4FC',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  widgetFreeSpace: {
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  widgetSubDetail: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  widgetProgressTrack: {
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: '#1E293B',
+    overflow: 'hidden',
+    marginTop: 6,
+  },
+  widgetProgressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  widgetReminder: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  widgetButtons: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  widgetBtnPrimary: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#6366F1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  widgetBtnPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  widgetBtnSecondary: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  widgetBtnSecondaryText: {
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  widgetCtaRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  primaryCta: {
+    flex: 1,
+    height: 48,
+    borderRadius: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryCtaText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  iconCta: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  card: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+    gap: 12,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  cardIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  cardSub: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  subLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  chipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  choiceChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  choiceChipText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  divider: {
+    height: 1,
+  },
+  testNotifBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: 13,
+    borderWidth: 1,
+    marginTop: 2,
+  },
+  testNotifText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  switchLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  switchHint: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  emptyHistory: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+  },
+  historyDot: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  historyTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  historySub: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  historyBytes: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+});

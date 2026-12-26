@@ -1,0 +1,8 @@
+{
+  "name": "swipevault-native",
+  "version": "1.0.0",
+  "description": "Local Android native bridge for SwipeVault file manager, storage stats, junk scanning, and home-screen widget.",
+  "main": "index.ts",
+  "types": "index.ts",
+  "private": true
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="swipevault_widget_name">SwipeVault Storage &amp; Cleaner</string>
+  <string name="swipevault_widget_description">Monitor remaining storage and get one-tap reminders to clear junk files and cache.</string>
+</resources>

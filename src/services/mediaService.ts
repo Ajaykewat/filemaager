@@ -1,0 +1,269 @@
+import { Platform } from 'react-native';
+import {
+  Album,
+  Asset,
+  AssetField,
+  MediaType,
+  Query,
+  getPermissionsAsync,
+  requestPermissionsAsync,
+  type AlbumMetadata,
+} from 'expo-media-library';
+import { File } from 'expo-file-system';
+import type { SwipeCategory, SwipeMediaItem } from '@/types/media';
+
+export interface MediaPermissionState {
+  granted: boolean;
+  canAskAgain: boolean;
+  accessPrivileges?: string;
+}
+
+export async function checkMediaPermissions(): Promise<MediaPermissionState> {
+  if (Platform.OS === 'web') {
+    return { granted: false, canAskAgain: false };
+  }
+  const res = await getPermissionsAsync(false, ['photo', 'video']);
+  return {
+    granted: res.granted,
+    canAskAgain: res.canAskAgain,
+    accessPrivileges: res.accessPrivileges,
+  };
+}
+
+export async function askMediaPermissions(): Promise<MediaPermissionState> {
+  if (Platform.OS === 'web') {
+    return { granted: false, canAskAgain: false };
+  }
+  const res = await requestPermissionsAsync(false, ['photo', 'video']);
+  return {
+    granted: res.granted,
+    canAskAgain: res.canAskAgain,
+    accessPrivileges: res.accessPrivileges,
+  };
+}
+
+function estimateAssetSize(width: number, height: number, mediaType: 'image' | 'video', duration: number): number {
+  if (mediaType === 'video') {
+    const secs = Math.max(duration || 5, 1);
+    return Math.round(secs * 1.45 * 1024 * 1024);
+  }
+  const pixels = Math.max(width * height, 1080 * 1440);
+  return Math.round(pixels * 0.32);
+}
+
+async function resolveSizeBytes(
+  uri: string,
+  width: number,
+  height: number,
+  mediaType: 'image' | 'video',
+  duration: number
+): Promise<number> {
+  try {
+    if (uri.startsWith('file://')) {
+      const file = new File(uri);
+      if (file.exists && typeof file.size === 'number' && file.size > 0) {
+        return file.size;
+      }
+    }
+  } catch {
+    // Fallback to dimension/duration heuristic for content:// URIs
+  }
+  return estimateAssetSize(width, height, mediaType, duration);
+}
+
+export async function fetchMediaByCategory(
+  category: SwipeCategory,
+  limit = 60,
+  offset = 0
+): Promise<SwipeMediaItem[]> {
+  if (Platform.OS === 'web') {
+    return [];
+  }
+
+  let query = new Query().orderBy({ key: AssetField.CREATION_TIME, ascending: false });
+
+  if (category === 'photos') {
+    query = query.eq(AssetField.MEDIA_TYPE, MediaType.IMAGE);
+  } else if (category === 'videos') {
+    query = query.eq(AssetField.MEDIA_TYPE, MediaType.VIDEO);
+  } else if (category === 'large_videos') {
+    query = query.eq(AssetField.MEDIA_TYPE, MediaType.VIDEO).gte(AssetField.DURATION, 15);
+  } else if (category === 'screenshots') {
+    const screenshotsAlbum = await Album.get('Screenshots').catch(() => null);
+    if (screenshotsAlbum) {
+      query = query.album(screenshotsAlbum);
+    } else {
+      query = query.eq(AssetField.MEDIA_TYPE, MediaType.IMAGE);
+    }
+  } else if (category === 'recent') {
+    const sevenDaysAgoSec = Math.floor((Date.now() - 7 * 24 * 60 * 60 * 1000) / 1000);
+    query = query
+      .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
+      .gte(AssetField.CREATION_TIME, sevenDaysAgoSec);
+  } else {
+    query = query.within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO]);
+  }
+
+  const assets = await query.limit(limit).offset(offset).exe();
+
+  const hydrated = await Promise.all(
+    assets.map(async (asset): Promise<SwipeMediaItem | null> => {
+      try {
+        const info = await asset.getInfo();
+        const kind: 'image' | 'video' =
+          info.mediaType === MediaType.VIDEO ? 'video' : 'image';
+        const duration = info.duration ?? 0;
+        const sizeBytes = await resolveSizeBytes(
+          info.uri,
+          info.width,
+          info.height,
+          kind,
+          duration
+        );
+        return {
+          id: info.id,
+          uri: info.uri,
+          filename: info.filename || 'Media Item',
+          mediaType: kind,
+          width: info.width || 1080,
+          height: info.height || 1920,
+          duration,
+          creationTime: info.creationTime ?? Date.now(),
+          modificationTime: info.modificationTime ?? Date.now(),
+          sizeBytes,
+          isSystemFavorite: Boolean(info.isFavorite),
+        };
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  let items = hydrated.filter((item): item is SwipeMediaItem => item !== null);
+
+  if (category === 'screenshots') {
+    const looksLikeScreenshot = items.filter((item) =>
+      item.filename.toLowerCase().includes('screenshot') ||
+      item.filename.toLowerCase().includes('screen_')
+    );
+    if (looksLikeScreenshot.length > 0) {
+      items = looksLikeScreenshot;
+    }
+  }
+
+  return items;
+}
+
+export async function fetchDeviceAlbums(): Promise<AlbumMetadata[]> {
+  if (Platform.OS === 'web') return [];
+  try {
+    return await Album.getAlbumsMetadata();
+  } catch {
+    return [];
+  }
+}
+
+export async function toggleSystemFavorite(assetId: string, isFavorite: boolean): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const asset = new Asset(assetId);
+    await asset.setFavorite(isFavorite);
+  } catch {
+    // Some Android OEM ROMs restrict MediaStore IS_FAVORITE mutations; SQLite still persists it
+  }
+}
+
+export async function saveMediaToGalleryAlbum(
+  assetId: string,
+  albumName: string,
+  fallbackUri?: string
+): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const existingAlbum = await Album.get(albumName);
+    const asset = assetId.startsWith('demo-') && fallbackUri
+      ? await Asset.create(fallbackUri)
+      : new Asset(assetId);
+
+    if (existingAlbum) {
+      await existingAlbum.add(asset);
+    } else {
+      await Album.create(albumName, [asset], false);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function batchDeleteMediaAssets(assetIds: string[]): Promise<boolean> {
+  if (Platform.OS === 'web' || assetIds.length === 0) return true;
+  const realIds = assetIds.filter((id) => !id.startsWith('demo-'));
+  if (realIds.length === 0) return true;
+  const assets = realIds.map((id) => new Asset(id));
+  await Asset.delete(assets);
+  return true;
+}
+
+/**
+ * Optional local preview items so users can immediately explore the swipe UX
+ * before granting permissions or when previewing on an empty emulator.
+ */
+export const DEMO_SWIPE_ITEMS: SwipeMediaItem[] = [
+  {
+    id: 'demo-1',
+    uri: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1080&q=80',
+    filename: 'IMG_20261224_Sunset_Valley.jpg',
+    mediaType: 'image',
+    width: 1080,
+    height: 1620,
+    duration: 0,
+    creationTime: Date.now() - 2 * 3600 * 1000,
+    modificationTime: Date.now() - 2 * 3600 * 1000,
+    sizeBytes: 4.8 * 1024 * 1024,
+    albumName: 'Camera',
+    isDemo: true,
+  },
+  {
+    id: 'demo-2',
+    uri: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1080&q=80',
+    filename: 'Screenshot_20261223_Receipt.png',
+    mediaType: 'image',
+    width: 1080,
+    height: 1920,
+    duration: 0,
+    creationTime: Date.now() - 26 * 3600 * 1000,
+    modificationTime: Date.now() - 26 * 3600 * 1000,
+    sizeBytes: 2.3 * 1024 * 1024,
+    albumName: 'Screenshots',
+    isDemo: true,
+  },
+  {
+    id: 'demo-3',
+    uri: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1080&q=80',
+    filename: 'IMG_20261220_Morning_Mist.jpg',
+    mediaType: 'image',
+    width: 1080,
+    height: 1620,
+    duration: 0,
+    creationTime: Date.now() - 4 * 24 * 3600 * 1000,
+    modificationTime: Date.now() - 4 * 24 * 3600 * 1000,
+    sizeBytes: 6.1 * 1024 * 1024,
+    albumName: 'Camera',
+    isDemo: true,
+  },
+  {
+    id: 'demo-4',
+    uri: 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1080&q=80',
+    filename: 'WA_20261218_Roadtrip_Clip.jpg',
+    mediaType: 'image',
+    width: 1080,
+    height: 1620,
+    duration: 0,
+    creationTime: Date.now() - 8 * 24 * 3600 * 1000,
+    modificationTime: Date.now() - 8 * 24 * 3600 * 1000,
+    sizeBytes: 18.4 * 1024 * 1024,
+    albumName: 'WhatsApp Images',
+    isDemo: true,
+  },
+];

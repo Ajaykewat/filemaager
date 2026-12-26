@@ -1,0 +1,87 @@
+export type SwipeCategory =
+  | 'all'
+  | 'photos'
+  | 'videos'
+  | 'screenshots'
+  | 'large_videos'
+  | 'recent';
+
+export type MediaItemKind = 'image' | 'video' | 'file';
+
+export interface SwipeMediaItem {
+  id: string;
+  uri: string;
+  filename: string;
+  mediaType: 'image' | 'video';
+  width: number;
+  height: number;
+  duration: number;
+  creationTime: number;
+  modificationTime: number;
+  sizeBytes: number;
+  albumName?: string;
+  isSystemFavorite?: boolean;
+  isDemo?: boolean;
+}
+
+export interface MediaFlags {
+  assetId: string;
+  uri: string;
+  filename: string;
+  mediaType: 'image' | 'video';
+  sizeBytes: number;
+  liked: boolean;
+  bookmarked: boolean;
+  kept: boolean;
+  savedAlbum: string | null;
+  updatedAt: number;
+}
+
+export interface ReviewBinItem {
+  id: string;
+  source: 'media' | 'filesystem';
+  uri: string;
+  filePath: string | null;
+  filename: string;
+  mediaType: MediaItemKind;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  duration: number;
+  queuedAt: number;
+}
+
+export interface CleanupRecord {
+  id: number;
+  filesDeleted: number;
+  bytesFreed: number;
+  category: string;
+  createdAt: number;
+}
+
+export type ReminderFrequency = 'off' | 'daily' | 'every3days' | 'weekly';
+
+export interface AppSettings {
+  reminderFrequency: ReminderFrequency;
+  reminderHour: number;
+  reminderMinute: number;
+  lowStorageThresholdPercent: number;
+  hapticsEnabled: boolean;
+  autoPlayVideos: boolean;
+  defaultGalleryAlbum: string;
+}
+
+export interface SwipeHistoryEntry {
+  item: SwipeMediaItem;
+  action: 'delete' | 'keep';
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  reminderFrequency: 'weekly',
+  reminderHour: 10,
+  reminderMinute: 0,
+  lowStorageThresholdPercent: 85,
+  hapticsEnabled: true,
+  autoPlayVideos: true,
+  defaultGalleryAlbum: 'SwipeVault Picks',
+};

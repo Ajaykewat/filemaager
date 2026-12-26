@@ -1,25 +1,71 @@
 {
   "expo": {
-    "name": "filemaager",
-    "slug": "filemaager",
+    "name": "SwipeVault",
+    "slug": "swipevault",
+    "scheme": "swipevault",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.swipevault.filemanager",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "SwipeVault needs access to your photos and videos so you can swipe to keep, bookmark, organize, and clean up storage offline.",
+        "NSPhotoLibraryAddUsageDescription": "SwipeVault saves your bookmarked and organized media into albums in your Gallery."
+      }
     },
     "android": {
+      "package": "com.swipevault.filemanager",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0F172A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ]
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-image",
+      "expo-video",
+      "expo-sharing",
+      "expo-sqlite",
+      "expo-background-task",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow SwipeVault to access your photos and videos for offline swipe cleanup and organization.",
+          "savePhotosPermission": "Allow SwipeVault to save and organize media into Gallery albums.",
+          "isAccessMediaLocationEnabled": true,
+          "granularPermissions": ["photo", "video"]
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#6366F1",
+          "defaultChannel": "cleanup-reminders"
+        }
+      ],
+      "./plugins/withSwipeVaultAndroid.js"
+    ],
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }
