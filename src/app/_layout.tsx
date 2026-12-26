@@ -1,23 +1,37 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet } from 'react-native';
-import { Stack, router } from 'expo-router';
+import { Stack, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { ToastBanner } from '@/components/ToastBanner';
+import { AnimatedSplash } from '@/components/AnimatedSplash';
+import { initFirebaseServices, logScreenView } from '@/services/firebaseService';
 import '@/services/reminderService';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   const theme = useTheme();
+  const pathname = usePathname();
+  const initialized = useAppStore((s) => s.initialized);
+  const hasCompletedOnboarding = useAppStore((s) => s.settings.hasCompletedOnboarding);
   const initialize = useAppStore((s) => s.initialize);
   const refreshStorage = useAppStore((s) => s.refreshStorage);
   const refreshAllFilesPermission = useAppStore((s) => s.refreshAllFilesPermission);
 
+  const [splashDone, setSplashDone] = useState(false);
+  const redirectedRef = useRef(false);
+
   useEffect(() => {
+    // Hand off seamlessly from native static splash into our custom AnimatedSplash overlay
+    SplashScreen.hideAsync().catch(() => {});
     initialize().catch(() => {});
+    initFirebaseServices().catch(() => {});
 
     const appSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -45,10 +59,27 @@ export default function RootLayout() {
     };
   }, [initialize, refreshAllFilesPermission, refreshStorage]);
 
+  useEffect(() => {
+    if (initialized && !hasCompletedOnboarding && !redirectedRef.current) {
+      redirectedRef.current = true;
+      router.replace('/onboarding');
+    }
+  }, [initialized, hasCompletedOnboarding]);
+
+  useEffect(() => {
+    if (pathname) {
+      logScreenView(pathname).catch(() => {});
+    }
+  }, [pathname]);
+
+  const handleSplashFinish = useCallback(() => {
+    setSplashDone(true);
+  }, []);
+
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: theme.background }]}>
       <SafeAreaProvider>
-        <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
+        <StatusBar style={splashDone && theme.mode === 'light' ? 'dark' : 'light'} />
         <Stack
           screenOptions={{
             headerShown: false,
@@ -56,6 +87,14 @@ export default function RootLayout() {
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="onboarding"
+            options={{
+              headerShown: false,
+              gestureEnabled: false,
+              animation: 'fade',
+            }}
+          />
           <Stack.Screen
             name="review-bin"
             options={{
@@ -65,6 +104,9 @@ export default function RootLayout() {
           />
         </Stack>
         <ToastBanner />
+        {!splashDone && (
+          <AnimatedSplash appReady={initialized} onFinish={handleSplashFinish} />
+        )}
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

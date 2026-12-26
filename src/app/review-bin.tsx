@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +18,7 @@ import { formatBytes, formatRelativeDate } from '@/utils/format';
 
 export default function ReviewBinModal() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const reviewBin = useAppStore((s) => s.reviewBin);
   const restoreFromReviewBin = useAppStore((s) => s.restoreFromReviewBin);
   const restoreAllReviewBin = useAppStore((s) => s.restoreAllReviewBin);
@@ -59,7 +60,17 @@ export default function ReviewBinModal() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'bottom']}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.background,
+          paddingTop: insets.top,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}
+    >
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <Pressable style={styles.iconBtn} onPress={() => router.back()}>
           <Ionicons name="close" size={24} color={theme.text} />
@@ -146,7 +157,16 @@ export default function ReviewBinModal() {
       )}
 
       {reviewBin.length > 0 && (
-        <View style={[styles.footer, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
+        <View
+          style={[
+            styles.footer,
+            {
+              backgroundColor: theme.surface,
+              borderTopColor: theme.border,
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+        >
           <Pressable
             style={[styles.confirmBtn, { backgroundColor: theme.danger, opacity: deleting ? 0.7 : 1 }]}
             onPress={handleConfirmDelete}
@@ -165,7 +185,7 @@ export default function ReviewBinModal() {
           </Pressable>
         </View>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 

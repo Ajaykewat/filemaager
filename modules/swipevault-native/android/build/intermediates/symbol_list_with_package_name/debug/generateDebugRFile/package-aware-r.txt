@@ -3,10 +3,12 @@ drawable widget_badge_bg
 drawable widget_btn_primary
 drawable widget_btn_secondary
 drawable widget_card_bg
+drawable widget_logo
 drawable widget_progress_bar
 id widget_btn_clean
 id widget_btn_swipe
 id widget_free_space
+id widget_logo_icon
 id widget_reminder_text
 id widget_root
 id widget_status_badge

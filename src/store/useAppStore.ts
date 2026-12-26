@@ -32,6 +32,7 @@ import {
   syncHomeWidget,
 } from '@/services/storageService';
 import { scheduleCleanupReminders } from '@/services/reminderService';
+import { logAnalyticsEvent } from '@/services/firebaseService';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -413,6 +414,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       const record = await recordCleanupEvent(deletedCount, freedBytes, 'Swipe Review Bin');
       newHistory = [record, ...newHistory].slice(0, 30);
       newTotal += freedBytes;
+      logAnalyticsEvent('cleanup_completed', {
+        source: 'review_bin',
+        files_deleted: deletedCount,
+        mb_freed: Math.round(freedBytes / (1024 * 1024)),
+      }).catch(() => {});
     }
 
     const remainingBin = get().reviewBin.filter((i) => !successfullyDeletedIds.includes(i.id));

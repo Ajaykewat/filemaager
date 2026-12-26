@@ -1,5 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -9,7 +13,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SwipeVaultNative } from 'swipevault-native';
@@ -17,6 +23,8 @@ import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { buildWidgetStatusMessage } from '@/services/storageService';
 import { sendTestCleanupReminder } from '@/services/reminderService';
+import { isFirebaseActive, isFirebaseConfiguredInBuild } from '@/services/firebaseService';
+import { applyOtaUpdateNow, checkForAppUpdates } from '@/services/updateService';
 import { formatBytes, formatRelativeDate, formatTime } from '@/utils/format';
 import type { ReminderFrequency } from '@/types/media';
 
@@ -41,6 +49,24 @@ export default function WidgetAndRemindersScreen() {
   const syncWidgetNow = useAppStore((s) => s.syncWidgetNow);
   const showToast = useAppStore((s) => s.showToast);
 
+  const [pinnedCount, setPinnedCount] = useState<number>(() =>
+    SwipeVaultNative.getPinnedWidgetCount()
+  );
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const appVariant = String(Constants.expoConfig?.extra?.appVariant ?? 'development').toUpperCase();
+  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+  const firebaseReady = isFirebaseActive() || isFirebaseConfiguredInBuild();
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        setPinnedCount(SwipeVaultNative.getPinnedWidgetCount());
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
   const usedPercent = Math.round(storageStats?.usedPercent ?? 0);
   const junkBytes = junkScan?.totalReclaimableBytes ?? 0;
 
@@ -57,20 +83,29 @@ export default function WidgetAndRemindersScreen() {
       showToast('Android Home-Screen Widget is available on Android devices');
       return;
     }
-    const pinned = await SwipeVaultNative.requestPinWidget();
-    if (pinned) {
-      showToast('Confirm on your Android home screen to pin the widget!');
+    await syncWidgetNow();
+    const accepted = await SwipeVaultNative.requestPinWidget();
+    if (accepted) {
+      showToast('Tap "Add" on the system dialog to place the widget!');
+      setTimeout(() => {
+        setPinnedCount(SwipeVaultNative.getPinnedWidgetCount());
+      }, 1500);
     } else {
-      showToast('Long-press your Home Screen > Widgets > SwipeVault');
+      Alert.alert(
+        'Add Widget Manually',
+        'Your launcher blocked automatic pinning. Long-press an empty area on your Home Screen -> tap Widgets -> select "SwipeVault Storage & Cleaner".'
+      );
     }
   };
 
   const handleSyncWidget = async () => {
     const synced = await syncWidgetNow();
+    const count = SwipeVaultNative.getPinnedWidgetCount();
+    setPinnedCount(count);
     showToast(
-      synced
-        ? 'Home-Screen Widget refreshed with live storage stats!'
-        : 'Widget stats saved (pin widget on Android device to view)'
+      synced && count > 0
+        ? `Refreshed ${count} Home-Screen Widget${count > 1 ? 's' : ''}!`
+        : 'Storage snapshot saved. Pin the widget to view it on your home screen.'
     );
   };
 
@@ -83,8 +118,43 @@ export default function WidgetAndRemindersScreen() {
     );
   };
 
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const status = await checkForAppUpdates();
+      if (status.otaAvailable) {
+        Alert.alert('Instant OTA Update Ready', status.message, [
+          { text: 'Later', style: 'cancel' },
+          {
+            text: 'Update & Restart',
+            onPress: () => {
+              applyOtaUpdateNow().catch(() => {});
+            },
+          },
+        ]);
+      } else if (status.storeUpdateAvailable) {
+        Alert.alert(`Version ${status.latestStoreVersion} Available`, status.message, [
+          { text: 'Later', style: 'cancel' },
+          {
+            text: 'Open Play Store',
+            onPress: () => {
+              Linking.openURL(status.playStoreUrl).catch(() => {});
+            },
+          },
+        ]);
+      } else {
+        showToast(status.message);
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top']}>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      edges={['top', 'left', 'right']}
+    >
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View>
           <Text style={[styles.title, { color: theme.text }]}>Widget & Reminders</Text>
@@ -95,13 +165,39 @@ export default function WidgetAndRemindersScreen() {
 
         {/* Live Android Home-Screen Widget Preview */}
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>
-            Android Home-Screen Widget
-          </Text>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>
+              Android Home-Screen Widget
+            </Text>
+            <View
+              style={[
+                styles.statusPill,
+                {
+                  backgroundColor: pinnedCount > 0 ? theme.successSoft : theme.surfaceElevated,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusPillText,
+                  { color: pinnedCount > 0 ? theme.success : theme.textMuted },
+                ]}
+              >
+                {pinnedCount > 0 ? `Active (${pinnedCount})` : 'Not Pinned Yet'}
+              </Text>
+            </View>
+          </View>
 
           <View style={styles.widgetPreviewCard}>
             <View style={styles.widgetTopRow}>
-              <Text style={styles.widgetBrand}>SwipeVault</Text>
+              <View style={styles.widgetBrandGroup}>
+                <Image
+                  source={require('../../../assets/logo-badge.png')}
+                  style={styles.widgetLogo}
+                  contentFit="cover"
+                />
+                <Text style={styles.widgetBrand}>SwipeVault</Text>
+              </View>
               <View style={styles.widgetBadge}>
                 <Text style={styles.widgetBadgeText}>{widgetStatusBadge}</Text>
               </View>
@@ -296,6 +392,64 @@ export default function WidgetAndRemindersScreen() {
               trackColor={{ false: theme.surfaceMuted, true: theme.primary }}
             />
           </View>
+
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+          <Pressable
+            style={[
+              styles.testNotifBtn,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={() => router.push('/onboarding')}
+          >
+            <Ionicons name="sparkles-outline" size={16} color={theme.primary} />
+            <Text style={[styles.testNotifText, { color: theme.text }]}>
+              Replay Intro & Feature Tour
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* Production Build, OTA Updates & Free Firebase Status */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
+          <View style={styles.cardHeaderRow}>
+            <View style={[styles.cardIcon, { backgroundColor: theme.successSoft }]}>
+              <Ionicons name="cloud-done-outline" size={20} color={theme.success} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>
+                Build & Free Cloud Services
+              </Text>
+              <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+                v{appVersion} • {appVariant} • Firebase{' '}
+                {firebaseReady ? 'Connected' : 'Ready (add google-services.json)'}
+              </Text>
+            </View>
+          </View>
+
+          <Pressable
+            style={[
+              styles.testNotifBtn,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={handleCheckUpdate}
+            disabled={checkingUpdate}
+          >
+            {checkingUpdate ? (
+              <ActivityIndicator size="small" color={theme.primary} />
+            ) : (
+              <>
+                <Ionicons name="download-outline" size={16} color={theme.primary} />
+                <Text style={[styles.testNotifText, { color: theme.text }]}>
+                  Check for OTA & Play Store Updates
+                </Text>
+              </>
+            )}
+          </Pressable>
         </View>
 
         {/* Cleanup History Log */}
@@ -365,8 +519,23 @@ const styles = StyleSheet.create({
   section: {
     gap: 10,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   sectionTitle: {
     fontSize: 16,
+    fontWeight: '800',
+  },
+  statusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  statusPillText: {
+    fontSize: 11,
     fontWeight: '800',
   },
   widgetPreviewCard: {
@@ -386,6 +555,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  widgetBrandGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  widgetLogo: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
   },
   widgetBrand: {
     color: '#F8FAFC',

@@ -39,3 +39,10 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# secrets & credentials (never commit)
+google-services.json
+firebase/google-services.*.json
+google-play-service-account.json
+*.keystore
+*.jks

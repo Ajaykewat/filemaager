@@ -71,6 +71,7 @@ interface SwipeVaultNativeModuleSpec {
   renameFile(filePath: string, newName: string): Promise<string>;
   clearAppCache(): Promise<number>;
   syncWidgetData(payload: WidgetSyncPayload): Promise<boolean>;
+  getPinnedWidgetCount(): number;
   requestPinWidget(): Promise<boolean>;
 }
 
@@ -141,6 +142,15 @@ export const SwipeVaultNative = {
   syncWidgetData: async (payload: WidgetSyncPayload): Promise<boolean> => {
     if (!NativeModule) return false;
     return NativeModule.syncWidgetData(payload);
+  },
+
+  getPinnedWidgetCount: (): number => {
+    if (!NativeModule) return 0;
+    try {
+      return NativeModule.getPinnedWidgetCount();
+    } catch {
+      return 0;
+    }
   },
 
   requestPinWidget: async (): Promise<boolean> => {

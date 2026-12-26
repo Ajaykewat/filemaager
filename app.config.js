@@ -1,0 +1,169 @@
+const fs = require('fs');
+const path = require('path');
+
+const rawVariant = (process.env.APP_VARIANT || 'development').toLowerCase();
+const APP_VARIANT =
+  rawVariant === 'production' || rawVariant === 'preview' ? rawVariant : 'development';
+
+const VARIANT_CONFIG = {
+  development: {
+    name: 'SwipeVault Dev',
+    packageId: 'com.swipevault.filemanager.dev',
+    scheme: 'swipevault-dev',
+    adaptiveBg: '#1E1B4B',
+  },
+  preview: {
+    name: 'SwipeVault Beta',
+    packageId: 'com.swipevault.filemanager.beta',
+    scheme: 'swipevault-beta',
+    adaptiveBg: '#0F172A',
+  },
+  production: {
+    name: 'SwipeVault',
+    packageId: 'com.swipevault.filemanager',
+    scheme: 'swipevault',
+    adaptiveBg: '#0F172A',
+  },
+};
+
+function resolveGoogleServicesFile(variant) {
+  const rootDir = process.cwd();
+  const candidates = [
+    process.env.GOOGLE_SERVICES_JSON,
+    path.resolve(rootDir, `firebase/google-services.${variant}.json`),
+    path.resolve(rootDir, 'google-services.json'),
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+const DEFAULT_EAS_PROJECT_ID = '3598212d-4fe4-4621-9560-0b0ae8db3b9d';
+
+module.exports = ({ config }) => {
+  const current = VARIANT_CONFIG[APP_VARIANT];
+  const googleServicesFile = resolveGoogleServicesFile(APP_VARIANT);
+  const firebaseEnabled = Boolean(googleServicesFile);
+  const easProjectId = process.env.EAS_PROJECT_ID || DEFAULT_EAS_PROJECT_ID;
+
+  const plugins = [
+    // Placed first because Expo executes config plugin mods in LIFO order,
+    // ensuring our manifest fixes (tools:replace) run AFTER expo-notifications.
+    './plugins/withSwipeVaultAndroid.js',
+    'expo-router',
+    [
+      'expo-splash-screen',
+      {
+        image: './assets/splash-icon.png',
+        imageWidth: 180,
+        backgroundColor: '#090D16',
+      },
+    ],
+    'expo-image',
+    'expo-video',
+    'expo-sharing',
+    'expo-sqlite',
+    'expo-background-task',
+    [
+      'expo-media-library',
+      {
+        photosPermission:
+          'Allow SwipeVault to access your photos and videos for offline swipe cleanup and organization.',
+        savePhotosPermission:
+          'Allow SwipeVault to save and organize media into Gallery albums.',
+        isAccessMediaLocationEnabled: true,
+        granularPermissions: ['photo', 'video'],
+      },
+    ],
+    [
+      'expo-notifications',
+      {
+        color: '#6366F1',
+        defaultChannel: 'cleanup-reminders',
+      },
+    ],
+  ];
+
+  // Activate free Firebase native plugins automatically once google-services.json is added
+  if (firebaseEnabled) {
+    plugins.push(
+      '@react-native-firebase/app',
+      '@react-native-firebase/crashlytics',
+      '@react-native-firebase/analytics',
+      '@react-native-firebase/messaging'
+    );
+  }
+
+  return {
+    ...config,
+    name: current.name,
+    slug: 'ajayindustry',
+    scheme: current.scheme,
+    version: '1.0.0',
+    orientation: 'portrait',
+    icon: './assets/icon.png',
+    userInterfaceStyle: 'automatic',
+    runtimeVersion: {
+      policy: 'appVersion',
+    },
+    updates: easProjectId
+      ? {
+          enabled: true,
+          fallbackToCacheTimeout: 0,
+          checkAutomatically: 'ON_LOAD',
+          url: `https://u.expo.dev/${easProjectId}`,
+        }
+      : {
+          enabled: false,
+        },
+    ios: {
+      supportsTablet: true,
+      bundleIdentifier: current.packageId,
+      infoPlist: {
+        NSPhotoLibraryUsageDescription:
+          'SwipeVault needs access to your photos and videos so you can swipe to keep, bookmark, organize, and clean up storage offline.',
+        NSPhotoLibraryAddUsageDescription:
+          'SwipeVault saves your bookmarked and organized media into albums in your Gallery.',
+      },
+    },
+    android: {
+      package: current.packageId,
+      versionCode: 1,
+      ...(googleServicesFile ? { googleServicesFile } : {}),
+      adaptiveIcon: {
+        backgroundColor: current.adaptiveBg,
+        foregroundImage: './assets/android-icon-foreground.png',
+        backgroundImage: './assets/android-icon-background.png',
+        monochromeImage: './assets/android-icon-monochrome.png',
+      },
+      predictiveBackGestureEnabled: false,
+      permissions: [
+        'android.permission.READ_MEDIA_IMAGES',
+        'android.permission.READ_MEDIA_VIDEO',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+        'android.permission.MANAGE_EXTERNAL_STORAGE',
+        'android.permission.POST_NOTIFICATIONS',
+        'android.permission.RECEIVE_BOOT_COMPLETED',
+      ],
+    },
+    web: {
+      favicon: './assets/favicon.png',
+      bundler: 'metro',
+    },
+    plugins,
+    experiments: {
+      typedRoutes: true,
+    },
+    extra: {
+      appVariant: APP_VARIANT,
+      firebaseEnabled,
+      playStoreUrl: 'https://play.google.com/store/apps/details?id=com.swipevault.filemanager',
+      ...(easProjectId ? { eas: { projectId: easProjectId } } : {}),
+    },
+  };
+};

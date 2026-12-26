@@ -10,6 +10,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
@@ -210,34 +212,38 @@ export default function SwipeFeedScreen() {
   const topCard = visibleItems[0];
   const nextCard = visibleItems[1];
 
+  const usedPercent = Math.min(Math.max(storageStats?.usedPercent ?? 0, 0), 100);
+
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top']}>
-      {/* Compact Header with Live Remaining Storage + Review Bin Pill */}
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      edges={['top', 'left', 'right']}
+    >
+      {/* Row 1: Brand + Mode Toggle + Review Bin (Zero Overlap at Any Width) */}
       <View style={styles.header}>
         <View style={styles.brandRow}>
-          <Text style={[styles.brand, { color: theme.text }]}>SwipeVault</Text>
-          {storageStats && (
-            <Pressable
-              style={[styles.storagePill, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}
-              onPress={() => router.push('/storage')}
-            >
-              <Ionicons name="hardware-chip-outline" size={13} color={theme.primary} />
-              <Text style={[styles.storagePillText, { color: theme.textSecondary }]}>
-                {formatBytes(storageStats.freeBytes)} free
-              </Text>
-            </Pressable>
-          )}
+          <Image
+            source={require('../../../assets/logo-badge.png')}
+            style={styles.brandLogo}
+            contentFit="cover"
+          />
+          <Text style={[styles.brand, { color: theme.text }]} numberOfLines={1}>
+            SwipeVault
+          </Text>
         </View>
 
         <View style={styles.headerActions}>
           {/* Mode Toggle: Swipe Deck vs Vertical Reels Scroll */}
           <Pressable
-            style={[styles.modeToggle, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}
+            style={[
+              styles.modeToggle,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
             onPress={() => setViewMode((m) => (m === 'deck' ? 'reels' : 'deck'))}
           >
             <Ionicons
               name={viewMode === 'deck' ? 'albums-outline' : 'swap-vertical'}
-              size={16}
+              size={15}
               color={theme.text}
             />
             <Text style={[styles.modeToggleText, { color: theme.text }]}>
@@ -258,7 +264,7 @@ export default function SwipeFeedScreen() {
           >
             <Ionicons
               name="trash-outline"
-              size={15}
+              size={14}
               color={reviewBin.length > 0 ? '#FFFFFF' : theme.textSecondary}
             />
             <Text
@@ -266,12 +272,51 @@ export default function SwipeFeedScreen() {
                 styles.binPillText,
                 { color: reviewBin.length > 0 ? '#FFFFFF' : theme.textSecondary },
               ]}
+              numberOfLines={1}
             >
               {reviewBin.length > 0 ? `${reviewBin.length} • ${formatBytes(binBytes, 0)}` : 'Bin'}
             </Text>
           </Pressable>
         </View>
       </View>
+
+      {/* Row 2: Dedicated Live Storage Status Bar (Tappable -> Storage Dashboard) */}
+      {storageStats && (
+        <Pressable
+          style={[
+            styles.storageStrip,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+          onPress={() => router.push('/storage')}
+        >
+          <View style={styles.storageStripLeft}>
+            <Ionicons
+              name="hardware-chip-outline"
+              size={14}
+              color={usedPercent >= 85 ? theme.danger : theme.primary}
+            />
+            <Text style={[styles.storageStripText, { color: theme.text }]} numberOfLines={1}>
+              {formatBytes(storageStats.freeBytes)} free
+            </Text>
+            <View style={[styles.miniBarTrack, { backgroundColor: theme.surfaceMuted }]}>
+              <LinearGradient
+                colors={usedPercent >= 85 ? ['#F43F5E', '#FB7185'] : ['#6366F1', '#EC4899']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={[styles.miniBarFill, { width: `${usedPercent}%` }]}
+              />
+            </View>
+            <Text style={[styles.storageStripPct, { color: theme.textMuted }]}>
+              {Math.round(usedPercent)}%
+            </Text>
+          </View>
+
+          <View style={styles.storageStripRight}>
+            <Text style={[styles.storageStripAction, { color: theme.primary }]}>Storage</Text>
+            <Ionicons name="chevron-forward" size={14} color={theme.primary} />
+          </View>
+        </Pressable>
+      )}
 
       {/* Category Filter Rail */}
       <View style={styles.categoryWrap}>
@@ -493,30 +538,73 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
+  },
+  brandLogo: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
   },
   brand: {
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: '900',
     letterSpacing: -0.4,
-  },
-  storagePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  storagePillText: {
-    fontSize: 11,
-    fontWeight: '700',
+    flexShrink: 1,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 0,
+  },
+  storageStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 10,
+  },
+  storageStripLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    flex: 1,
+    minWidth: 0,
+  },
+  storageStripText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  miniBarTrack: {
+    flex: 1,
+    height: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+    maxWidth: 88,
+  },
+  miniBarFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  storageStripPct: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  storageStripRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    flexShrink: 0,
+  },
+  storageStripAction: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   modeToggle: {
     flexDirection: 'row',

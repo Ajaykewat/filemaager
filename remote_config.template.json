@@ -1,0 +1,28 @@
+{
+  "parameters": {
+    "latest_app_version": {
+      "defaultValue": {
+        "value": "1.0.0"
+      },
+      "description": "Latest published Google Play Store version (bump to show in-app update banner)."
+    },
+    "min_supported_version": {
+      "defaultValue": {
+        "value": "1.0.0"
+      },
+      "description": "Minimum supported version before recommending an urgent Play Store update."
+    },
+    "update_banner_message": {
+      "defaultValue": {
+        "value": "A faster version of SwipeVault is available on Google Play!"
+      },
+      "description": "Message shown in the free Remote Config update banner."
+    },
+    "play_store_url": {
+      "defaultValue": {
+        "value": "https://play.google.com/store/apps/details?id=com.swipevault.filemanager"
+      },
+      "description": "Google Play Store listing URL for SwipeVault."
+    }
+  }
+}

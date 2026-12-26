@@ -69,6 +69,7 @@ export interface AppSettings {
   hapticsEnabled: boolean;
   autoPlayVideos: boolean;
   defaultGalleryAlbum: string;
+  hasCompletedOnboarding: boolean;
 }
 
 export interface SwipeHistoryEntry {
@@ -84,4 +85,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hapticsEnabled: true,
   autoPlayVideos: true,
   defaultGalleryAlbum: 'SwipeVault Picks',
+  hasCompletedOnboarding: false,
 };

@@ -1,13 +1,15 @@
 import React from 'react';
-import { Platform } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 
 export default function TabsLayout() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const reviewCount = useAppStore((s) => s.reviewBin.length);
+  const bottomInset = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
@@ -19,9 +21,9 @@ export default function TabsLayout() {
           backgroundColor: theme.tabBarBg,
           borderTopColor: theme.border,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 66,
+          height: 58 + bottomInset,
           paddingTop: 6,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
+          paddingBottom: bottomInset,
         },
         tabBarLabelStyle: {
           fontSize: 11,

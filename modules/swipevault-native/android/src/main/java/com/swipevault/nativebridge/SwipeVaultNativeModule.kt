@@ -1,5 +1,6 @@
 package com.swipevault.nativebridge
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -7,9 +8,13 @@ import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.provider.Settings
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -310,18 +315,48 @@ class SwipeVaultNativeModule : Module() {
       true
     }
 
-    AsyncFunction("requestPinWidget") {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val manager = AppWidgetManager.getInstance(context)
-        val provider = ComponentName(context, SwipeVaultWidgetProvider::class.java)
-        if (manager.isRequestPinAppWidgetSupported) {
-          manager.requestPinAppWidget(provider, null, null)
-          true
-        } else {
-          false
+    Function("getPinnedWidgetCount") {
+      SwipeVaultWidgetProvider.getPinnedWidgetCount(context)
+    }
+
+    AsyncFunction("requestPinWidget") { promise: Promise ->
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
+      val hostContext = appContext.currentActivity ?: context
+      Handler(Looper.getMainLooper()).post {
+        try {
+          val manager = AppWidgetManager.getInstance(hostContext)
+          val provider = ComponentName(hostContext, SwipeVaultWidgetProvider::class.java)
+          if (!manager.isRequestPinAppWidgetSupported) {
+            promise.resolve(false)
+            return@post
+          }
+
+          // Pass a live RemoteViews preview so Samsung One UI & Android 12+ launchers render it properly
+          val extras = Bundle().apply {
+            putParcelable(
+              AppWidgetManager.EXTRA_APPWIDGET_PREVIEW,
+              SwipeVaultWidgetProvider.buildRemoteViews(hostContext)
+            )
+          }
+
+          val pinnedCallbackIntent = Intent(hostContext, SwipeVaultWidgetProvider::class.java).apply {
+            action = SwipeVaultWidgetProvider.ACTION_WIDGET_PINNED
+          }
+          val successCallback = PendingIntent.getBroadcast(
+            hostContext,
+            2001,
+            pinnedCallbackIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+          )
+
+          val accepted = manager.requestPinAppWidget(provider, extras, successCallback)
+          promise.resolve(accepted)
+        } catch (_: Exception) {
+          promise.resolve(false)
         }
-      } else {
-        false
       }
     }
   }

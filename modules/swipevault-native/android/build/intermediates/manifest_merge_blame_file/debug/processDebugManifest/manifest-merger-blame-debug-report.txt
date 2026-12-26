@@ -7,9 +7,9 @@
 5-->INJECTED
 6
 7    <application>
-7-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:2:3-15:17
+7-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:2:3-16:17
 8        <receiver
-8-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:3:5-14:16
+8-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:3:5-15:16
 9            android:name="com.swipevault.nativebridge.SwipeVaultWidgetProvider"
 9-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:4:7-74
 10            android:exported="true"
@@ -17,22 +17,25 @@
 11            android:label="@string/swipevault_widget_name" >
 11-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:5:7-53
 12            <intent-filter>
-12-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:7:7-10:23
+12-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:7:7-11:23
 13                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
 13-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:8:9-76
 13-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:8:17-73
 14                <action android:name="com.swipevault.ACTION_WIDGET_REFRESH" />
 14-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:9:9-71
 14-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:9:17-68
-15            </intent-filter>
-16
-17            <meta-data
-17-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:11:7-13:58
-18                android:name="android.appwidget.provider"
-18-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:12:9-50
-19                android:resource="@xml/swipevault_widget_info" />
-19-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:13:9-55
-20        </receiver>
-21    </application>
-22
-23</manifest>
+15                <action android:name="com.swipevault.ACTION_WIDGET_PINNED" />
+15-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:10:9-70
+15-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:10:17-67
+16            </intent-filter>
+17
+18            <meta-data
+18-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:12:7-14:58
+19                android:name="android.appwidget.provider"
+19-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:13:9-50
+20                android:resource="@xml/swipevault_widget_info" />
+20-->E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\AndroidManifest.xml:14:9-55
+21        </receiver>
+22    </application>
+23
+24</manifest>

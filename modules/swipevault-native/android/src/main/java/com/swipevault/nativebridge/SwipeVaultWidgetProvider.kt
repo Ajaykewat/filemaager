@@ -7,12 +7,18 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.widget.RemoteViews
 import java.util.Locale
 
 class SwipeVaultWidgetProvider : AppWidgetProvider() {
+
+  override fun onEnabled(context: Context) {
+    super.onEnabled(context)
+    updateAllWidgets(context)
+  }
 
   override fun onUpdate(
     context: Context,
@@ -24,20 +30,27 @@ class SwipeVaultWidgetProvider : AppWidgetProvider() {
     }
   }
 
+  override fun onAppWidgetOptionsChanged(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetId: Int,
+    newOptions: Bundle
+  ) {
+    super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+    updateWidget(context, appWidgetManager, appWidgetId)
+  }
+
   override fun onReceive(context: Context, intent: Intent) {
     super.onReceive(context, intent)
-    if (intent.action == ACTION_REFRESH) {
-      val manager = AppWidgetManager.getInstance(context)
-      val ids = manager.getAppWidgetIds(ComponentName(context, SwipeVaultWidgetProvider::class.java))
-      for (id in ids) {
-        updateWidget(context, manager, id)
-      }
+    if (intent.action == ACTION_REFRESH || intent.action == ACTION_WIDGET_PINNED) {
+      updateAllWidgets(context)
     }
   }
 
   companion object {
     const val PREFS_NAME = "swipevault_widget_prefs"
     const val ACTION_REFRESH = "com.swipevault.ACTION_WIDGET_REFRESH"
+    const val ACTION_WIDGET_PINNED = "com.swipevault.ACTION_WIDGET_PINNED"
 
     const val KEY_USED_BYTES = "used_bytes"
     const val KEY_TOTAL_BYTES = "total_bytes"
@@ -47,18 +60,37 @@ class SwipeVaultWidgetProvider : AppWidgetProvider() {
     const val KEY_STATUS_MESSAGE = "status_message"
     const val KEY_UPDATED_AT = "updated_at"
 
-    fun triggerRefresh(context: Context) {
-      val intent = Intent(context, SwipeVaultWidgetProvider::class.java).apply {
-        action = ACTION_REFRESH
-      }
-      context.sendBroadcast(intent)
+    fun getPinnedWidgetCount(context: Context): Int {
+      val manager = AppWidgetManager.getInstance(context)
+      val ids = manager.getAppWidgetIds(ComponentName(context, SwipeVaultWidgetProvider::class.java))
+      return ids.size
     }
 
-    private fun updateWidget(
-      context: Context,
-      appWidgetManager: AppWidgetManager,
-      appWidgetId: Int
-    ) {
+    fun updateAllWidgets(context: Context) {
+      val manager = AppWidgetManager.getInstance(context)
+      val component = ComponentName(context, SwipeVaultWidgetProvider::class.java)
+      val ids = manager.getAppWidgetIds(component)
+      for (id in ids) {
+        updateWidget(context, manager, id)
+      }
+    }
+
+    fun triggerRefresh(context: Context) {
+      // Directly update all pinned widgets immediately (immune to Android 8+ broadcast throttling)
+      updateAllWidgets(context)
+      // Also notify via explicit component broadcast for launcher hosts listening on updates
+      val manager = AppWidgetManager.getInstance(context)
+      val ids = manager.getAppWidgetIds(ComponentName(context, SwipeVaultWidgetProvider::class.java))
+      if (ids.isNotEmpty()) {
+        val intent = Intent(context, SwipeVaultWidgetProvider::class.java).apply {
+          action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+          putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+        }
+        context.sendBroadcast(intent)
+      }
+    }
+
+    fun buildRemoteViews(context: Context): RemoteViews {
       val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
       // Always read live disk stats via StatFs so the widget stays accurate even offline
@@ -96,11 +128,14 @@ class SwipeVaultWidgetProvider : AppWidgetProvider() {
       views.setTextViewText(R.id.widget_reminder_text, reminderText)
       views.setProgressBar(R.id.widget_storage_progress, 100, usedPercent, false)
 
-      // Deep-link Clean Now -> Swipe/Cleanup screen
-      val cleanIntent = Intent(Intent.ACTION_VIEW, Uri.parse("swipevault://storage")).apply {
-        setPackage(context.packageName)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      val scheme = when {
+        context.packageName.endsWith(".dev") -> "swipevault-dev"
+        context.packageName.endsWith(".beta") -> "swipevault-beta"
+        else -> "swipevault"
       }
+
+      // Deep-link Clear Junk -> Storage Dashboard
+      val cleanIntent = createLaunchIntent(context, "$scheme://storage")
       val cleanPending = PendingIntent.getActivity(
         context,
         1001,
@@ -109,11 +144,8 @@ class SwipeVaultWidgetProvider : AppWidgetProvider() {
       )
       views.setOnClickPendingIntent(R.id.widget_btn_clean, cleanPending)
 
-      // Deep-link Swipe Feed -> Home Swipe screen
-      val swipeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("swipevault://")).apply {
-        setPackage(context.packageName)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-      }
+      // Deep-link Swipe Clean -> Main Swipe Feed
+      val swipeIntent = createLaunchIntent(context, "$scheme://")
       val swipePending = PendingIntent.getActivity(
         context,
         1002,
@@ -123,6 +155,29 @@ class SwipeVaultWidgetProvider : AppWidgetProvider() {
       views.setOnClickPendingIntent(R.id.widget_btn_swipe, swipePending)
       views.setOnClickPendingIntent(R.id.widget_root, swipePending)
 
+      return views
+    }
+
+    private fun createLaunchIntent(context: Context, deepLinkUri: String): Intent {
+      val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUri)).apply {
+        setPackage(context.packageName)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      }
+      return if (viewIntent.resolveActivity(context.packageManager) != null) {
+        viewIntent
+      } else {
+        (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: viewIntent).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+      }
+    }
+
+    private fun updateWidget(
+      context: Context,
+      appWidgetManager: AppWidgetManager,
+      appWidgetId: Int
+    ) {
+      val views = buildRemoteViews(context)
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 

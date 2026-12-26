@@ -1,0 +1,97 @@
+name: CD — Expo EAS OTA & Play Store Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Deployment action to run'
+        required: true
+        default: 'ota-preview'
+        type: choice
+        options:
+          - ota-preview
+          - ota-production
+          - build-beta-apk
+          - release-play-store
+      message:
+        description: 'Optional OTA update or release note message'
+        required: false
+        default: 'Automated release from GitHub Actions'
+        type: string
+
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  test-before-deploy:
+    name: Run Tests & Lint Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --ci
+
+  eas-deploy:
+    name: Expo EAS Build / OTA / Submit
+    needs: test-before-deploy
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EAS_PROJECT_ID: ${{ secrets.EAS_PROJECT_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Expo & EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Restore Firebase google-services.json (if configured in secrets)
+        if: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > google-services.json
+
+      - name: Restore Google Play Service Account (for Play Store submit)
+        if: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_BASE64 }}" | base64 -d > google-play-service-account.json
+
+      - name: Publish FREE OTA Update -> Preview (Beta)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'ota-preview' }}
+        env:
+          APP_VARIANT: preview
+        run: eas update --channel preview --environment preview --message "${{ inputs.message }}" --non-interactive
+
+      - name: Publish FREE OTA Update -> Production
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'ota-production' }}
+        env:
+          APP_VARIANT: production
+        run: eas update --channel production --environment production --message "${{ inputs.message }}" --non-interactive
+
+      - name: Build Standalone Release Beta APK (EAS Free Tier)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'build-beta-apk' }}
+        run: eas build --platform android --profile preview --non-interactive --no-wait
+
+      - name: Build & Submit Production AAB to Google Play Internal Track
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.action == 'release-play-store') }}
+        run: |
+          eas build --platform android --profile production --auto-submit --non-interactive --no-wait

@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
@@ -40,6 +40,7 @@ function flagToMediaItem(flag: MediaFlags): SwipeMediaItem {
 
 export default function SavedCollectionsScreen() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const flags = useAppStore((s) => s.flags);
   const toggleLike = useAppStore((s) => s.toggleLike);
   const toggleBookmark = useAppStore((s) => s.toggleBookmark);
@@ -176,10 +177,18 @@ export default function SavedCollectionsScreen() {
       />
 
       {/* Fullscreen Lightbox Preview Modal */}
-      <Modal visible={activeSelected !== null} transparent animationType="fade">
+      <Modal visible={activeSelected !== null} transparent animationType="fade" statusBarTranslucent>
         {activeSelected && (
-          <View style={styles.lightbox}>
-            <SafeAreaView style={styles.lightboxSafe}>
+          <View
+            style={[
+              styles.lightbox,
+              {
+                paddingTop: Math.max(insets.top, 16),
+                paddingBottom: Math.max(insets.bottom, 16),
+              },
+            ]}
+          >
+            <View style={styles.lightboxSafe}>
               <View style={styles.lightboxTop}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.lightboxTitle} numberOfLines={1}>
@@ -243,7 +252,7 @@ export default function SavedCollectionsScreen() {
                   <Text style={styles.lightboxActionText}>Share</Text>
                 </Pressable>
               </View>
-            </SafeAreaView>
+            </View>
           </View>
         )}
       </Modal>

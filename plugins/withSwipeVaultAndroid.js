@@ -1,21 +1,17 @@
-const { withAndroidManifest, withAppBuildGradle } = require('@expo/config-plugins');
+const { withAndroidManifest, withSettingsGradle } = require('@expo/config-plugins');
 
-const WINDOWS_CMAKE_FIX = `
-    // Prevent Windows 260-char MAX_PATH failures in Ninja/CMake with React Native New Arch
-    if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
-        externalNativeBuild {
-            cmake {
-                buildStagingDirectory file("\${rootDir.toPath().root}sv_c")
-            }
-        }
-        defaultConfig {
-            externalNativeBuild {
-                cmake {
-                    arguments "-DCMAKE_OBJECT_PATH_MAX=240"
-                }
-            }
-        }
+const WINDOWS_CMAKE_SETTINGS_FIX = `
+// Prevent Windows 260-char MAX_PATH failures in Ninja/CMake across :app and all RN C++ libraries
+if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+  gradle.beforeProject { proj ->
+    def applyCmakeShortPath = {
+      proj.android.externalNativeBuild.cmake.buildStagingDirectory = new File(proj.rootDir.toPath().root.toFile(), "sv_c/\${proj.name}")
+      proj.android.defaultConfig.externalNativeBuild.cmake.arguments("-DCMAKE_OBJECT_PATH_MAX=240")
     }
+    proj.plugins.withId("com.android.library", applyCmakeShortPath)
+    proj.plugins.withId("com.android.application", applyCmakeShortPath)
+  }
+}
 `;
 
 /**
@@ -25,7 +21,7 @@ const WINDOWS_CMAKE_FIX = `
  * - allowBackup="false" to keep local review bin / file indexes private
  * - Explicit MANAGE_EXTERNAL_STORAGE permission for All-Files Access
  * - tools:ignore="ScopedStorage" so Play Store AAB lint passes cleanly
- * - Windows CMake staging directory + CMAKE_OBJECT_PATH_MAX fix for Ninja MAX_PATH
+ * - Windows CMake short staging directory + CMAKE_OBJECT_PATH_MAX via gradle.beforeProject
  */
 function withSwipeVaultAndroid(config) {
   config = withAndroidManifest(config, (modConfig) => {
@@ -63,16 +59,24 @@ function withSwipeVaultAndroid(config) {
       app.$['android:preserveLegacyExternalStorage'] = 'true';
     }
 
+    // Resolve manifest merger conflict between expo-notifications and @react-native-firebase/messaging
+    const metaDataList = app?.['meta-data'] ?? [];
+    for (const item of metaDataList) {
+      const name = item?.$?.['android:name'];
+      if (name === 'com.google.firebase.messaging.default_notification_channel_id') {
+        item.$['tools:replace'] = 'android:value';
+      } else if (name === 'com.google.firebase.messaging.default_notification_color') {
+        item.$['tools:replace'] = 'android:resource';
+      }
+    }
+
     return modConfig;
   });
 
-  config = withAppBuildGradle(config, (modConfig) => {
+  config = withSettingsGradle(config, (modConfig) => {
     const contents = modConfig.modResults.contents;
     if (!contents.includes('CMAKE_OBJECT_PATH_MAX')) {
-      modConfig.modResults.contents = contents.replace(
-        /androidResources\s*\{[\s\S]*?\n\s*\}/,
-        (match) => `${match}\n${WINDOWS_CMAKE_FIX}`
-      );
+      modConfig.modResults.contents = `${contents}\n${WINDOWS_CMAKE_SETTINGS_FIX}`;
     }
     return modConfig;
   });

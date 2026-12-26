@@ -1,0 +1,26 @@
+# Dependencies & caches
+node_modules/
+.expo/
+dist/
+web-build/
+.git/
+
+# Local CNG native directories (generated cleanly on EAS Build)
+/android
+/ios
+
+# Local secrets & signing keys (supply via EAS Environment Variables / Secrets)
+google-play-service-account.json
+*.keystore
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.env*.local
+
+# IDE & agent metadata
+.agents/
+.claude/
+*.log
+*.tsbuildinfo

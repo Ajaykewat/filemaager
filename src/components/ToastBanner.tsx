@@ -1,14 +1,16 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useAppStore } from '@/store/useAppStore';
 
 export function ToastBanner() {
   const toastMessage = useAppStore((s) => s.toastMessage);
+  const insets = useSafeAreaInsets();
   if (!toastMessage) return null;
 
   return (
-    <View style={styles.wrapper} pointerEvents="none">
+    <View style={[styles.wrapper, { bottom: 76 + Math.max(insets.bottom, 8) }]} pointerEvents="none">
       <Animated.View
         entering={FadeInDown.duration(180)}
         exiting={FadeOutDown.duration(180)}
