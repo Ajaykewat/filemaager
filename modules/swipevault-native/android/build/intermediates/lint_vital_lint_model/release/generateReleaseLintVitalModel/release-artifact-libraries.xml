@@ -9,10 +9,10 @@
       resolved="io.github.expo.pika:pika-api:1.1.0"/>
   <library
       name="io.github.expo:expo-modules-v2-react:0.3.0@aar"
-      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\77bc0c8b5235d9c5106a8873f2551b47\transformed\expo-modules-v2-react-0.3.0\jars\classes.jar"
+      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\f8829ef7dd24b82acea7d529f3420603\transformed\expo-modules-v2-react-0.3.0\jars\classes.jar"
       resolved="io.github.expo:expo-modules-v2-react:0.3.0"
       provided="true"
-      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\77bc0c8b5235d9c5106a8873f2551b47\transformed\expo-modules-v2-react-0.3.0"
+      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\f8829ef7dd24b82acea7d529f3420603\transformed\expo-modules-v2-react-0.3.0"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -23,10 +23,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.core:core-ktx:1.17.0@aar"
-      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\1760b396611241f1ef3bf8b84083ed27\transformed\core-ktx-1.17.0\jars\classes.jar"
+      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\1ef498b54080663774349f590859654c\transformed\core-ktx-1.17.0\jars\classes.jar"
       resolved="androidx.core:core-ktx:1.17.0"
       provided="true"
-      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\1760b396611241f1ef3bf8b84083ed27\transformed\core-ktx-1.17.0"
+      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\1ef498b54080663774349f590859654c\transformed\core-ktx-1.17.0"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -37,10 +37,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.core:core:1.17.0@aar"
-      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\ab153b393c84882d186674dea605e741\transformed\core-1.17.0\jars\classes.jar"
+      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\d770ec0b6ad850f9656ad7c0b7b2ab3c\transformed\core-1.17.0\jars\classes.jar"
       resolved="androidx.core:core:1.17.0"
       provided="true"
-      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\ab153b393c84882d186674dea605e741\transformed\core-1.17.0"
+      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\d770ec0b6ad850f9656ad7c0b7b2ab3c\transformed\core-1.17.0"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -56,10 +56,10 @@
       provided="true"/>
   <library
       name="androidx.lifecycle:lifecycle-runtime:2.6.2@aar"
-      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\543987b45dba358320df0ad2de4cc12d\transformed\lifecycle-runtime-2.6.2\jars\classes.jar"
+      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\b216602752d2a9856dad6ae523451995\transformed\lifecycle-runtime-2.6.2\jars\classes.jar"
       resolved="androidx.lifecycle:lifecycle-runtime:2.6.2"
       provided="true"
-      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\543987b45dba358320df0ad2de4cc12d\transformed\lifecycle-runtime-2.6.2"
+      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\b216602752d2a9856dad6ae523451995\transformed\lifecycle-runtime-2.6.2"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -85,10 +85,10 @@
       provided="true"/>
   <library
       name="io.github.expo.kolibri:kolibri-android:0.3.0@aar"
-      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\fcb4427453ae0acb6d68373e49c2fd14\transformed\kolibri-android-0.3.0\jars\classes.jar"
+      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\97ed439ff53036731feb2f8c82394509\transformed\kolibri-android-0.3.0\jars\classes.jar"
       resolved="io.github.expo.kolibri:kolibri-android:0.3.0"
       provided="true"
-      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\fcb4427453ae0acb6d68373e49c2fd14\transformed\kolibri-android-0.3.0"
+      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\97ed439ff53036731feb2f8c82394509\transformed\kolibri-android-0.3.0"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -99,10 +99,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.versionedparcelable:versionedparcelable:1.1.1@aar"
-      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\dd71198cc70a3fe5bf306e0b3126a33a\transformed\versionedparcelable-1.1.1\jars\classes.jar"
+      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\69256fe49f9ac77a64b94ed2606958f9\transformed\versionedparcelable-1.1.1\jars\classes.jar"
       resolved="androidx.versionedparcelable:versionedparcelable:1.1.1"
       provided="true"
-      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\dd71198cc70a3fe5bf306e0b3126a33a\transformed\versionedparcelable-1.1.1"
+      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\69256fe49f9ac77a64b94ed2606958f9\transformed\versionedparcelable-1.1.1"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -128,10 +128,10 @@
       provided="true"/>
   <library
       name="androidx.annotation:annotation-experimental:1.4.1@aar"
-      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\dbd1274ac609a22966a77ed7391faf0a\transformed\annotation-experimental-1.4.1\jars\classes.jar"
+      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\cd7cb45d99e06db0139e001ca84693ab\transformed\annotation-experimental-1.4.1\jars\classes.jar"
       resolved="androidx.annotation:annotation-experimental:1.4.1"
       provided="true"
-      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\dbd1274ac609a22966a77ed7391faf0a\transformed\annotation-experimental-1.4.1"
+      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\cd7cb45d99e06db0139e001ca84693ab\transformed\annotation-experimental-1.4.1"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -142,10 +142,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.core:core-viewtree:1.0.0@aar"
-      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\631ee072d08b3c29d8e74e37f33dd405\transformed\core-viewtree-1.0.0\jars\classes.jar"
+      jars="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\747fa1327f400dca08e3cac353d24292\transformed\core-viewtree-1.0.0\jars\classes.jar"
       resolved="androidx.core:core-viewtree:1.0.0"
       provided="true"
-      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\631ee072d08b3c29d8e74e37f33dd405\transformed\core-viewtree-1.0.0"
+      folder="C:\Users\RYZEN\.gradle\caches\9.4.1\transforms\747fa1327f400dca08e3cac353d24292\transformed\core-viewtree-1.0.0"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"

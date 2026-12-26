@@ -6,6 +6,7 @@ export interface AppUpdateStatus {
   currentVersion: string;
   otaAvailable: boolean;
   storeUpdateAvailable: boolean;
+  forceUpdateRequired: boolean;
   latestStoreVersion: string;
   playStoreUrl: string;
   message: string;
@@ -41,11 +42,12 @@ export async function checkForAppUpdates(): Promise<AppUpdateStatus> {
   // 2. Check FREE Firebase Remote Config for newer Play Store native release
   const remote = await fetchRemoteUpdateConfig();
   const storeUpdateAvailable = compareSemver(remote.latestVersion, currentVersion) > 0;
+  const forceUpdateRequired = compareSemver(remote.minSupportedVersion, currentVersion) > 0;
 
   let message = `SwipeVault v${currentVersion} is up to date.`;
   if (otaAvailable) {
     message = 'An instant OTA update is ready to download and apply!';
-  } else if (storeUpdateAvailable) {
+  } else if (forceUpdateRequired || storeUpdateAvailable) {
     message = remote.updateBannerMessage;
   }
 
@@ -53,6 +55,7 @@ export async function checkForAppUpdates(): Promise<AppUpdateStatus> {
     currentVersion,
     otaAvailable,
     storeUpdateAvailable,
+    forceUpdateRequired,
     latestStoreVersion: remote.latestVersion,
     playStoreUrl: remote.playStoreUrl,
     message,

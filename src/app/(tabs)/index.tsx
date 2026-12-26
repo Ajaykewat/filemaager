@@ -18,6 +18,7 @@ import * as Sharing from 'expo-sharing';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { SwipeMediaCard } from '@/components/SwipeMediaCard';
+import { UpdateBanner } from '@/components/UpdateBanner';
 import {
   askMediaPermissions,
   checkMediaPermissions,
@@ -317,6 +318,9 @@ export default function SwipeFeedScreen() {
           </View>
         </Pressable>
       )}
+
+      {/* Automatic Hybrid OTA + Firebase Remote Config Play Store Update Banner */}
+      <UpdateBanner />
 
       {/* Category Filter Rail */}
       <View style={styles.categoryWrap}>

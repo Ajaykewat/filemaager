@@ -23,7 +23,12 @@ import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { buildWidgetStatusMessage } from '@/services/storageService';
 import { sendTestCleanupReminder } from '@/services/reminderService';
-import { isFirebaseActive, isFirebaseConfiguredInBuild } from '@/services/firebaseService';
+import {
+  isFirebaseActive,
+  isFirebaseConfiguredInBuild,
+  sendTestFirebaseEvent,
+  triggerTestCrashlyticsCrash,
+} from '@/services/firebaseService';
 import { applyOtaUpdateNow, checkForAppUpdates } from '@/services/updateService';
 import { formatBytes, formatRelativeDate, formatTime } from '@/utils/format';
 import type { ReminderFrequency } from '@/types/media';
@@ -450,6 +455,66 @@ export default function WidgetAndRemindersScreen() {
               </>
             )}
           </Pressable>
+
+          {firebaseReady && appVariant !== 'PRODUCTION' && (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                style={[
+                  styles.testNotifBtn,
+                  {
+                    flex: 1,
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.border,
+                  },
+                ]}
+                onPress={async () => {
+                  const ok = await sendTestFirebaseEvent();
+                  showToast(
+                    ok
+                      ? 'Sent Analytics ping & non-fatal log to Firebase!'
+                      : 'Firebase not initialized on this runtime'
+                  );
+                }}
+              >
+                <Ionicons name="analytics-outline" size={15} color={theme.success} />
+                <Text style={[styles.testNotifText, { color: theme.text, fontSize: 12 }]}>
+                  Ping Analytics
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.testNotifBtn,
+                  {
+                    flex: 1,
+                    backgroundColor: theme.dangerSoft,
+                    borderColor: theme.danger,
+                  },
+                ]}
+                onPress={() => {
+                  Alert.alert(
+                    'Trigger Test Crash?',
+                    'This intentionally crashes SwipeVault Beta once so you can verify the crash report in Firebase Crashlytics (reopen the app afterward to upload it).',
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Crash Now',
+                        style: 'destructive',
+                        onPress: () => {
+                          triggerTestCrashlyticsCrash().catch(() => {});
+                        },
+                      },
+                    ]
+                  );
+                }}
+              >
+                <Ionicons name="bug-outline" size={15} color={theme.danger} />
+                <Text style={[styles.testNotifText, { color: theme.danger, fontSize: 12 }]}>
+                  Test Crash
+                </Text>
+              </Pressable>
+            </View>
+          )}
         </View>
 
         {/* Cleanup History Log */}

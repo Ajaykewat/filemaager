@@ -146,6 +146,40 @@ export async function recordCrashlyticsError(error: Error, context?: string): Pr
   }
 }
 
+export async function triggerTestCrashlyticsCrash(): Promise<boolean> {
+  if (!firebaseReady || Platform.OS === 'web') return false;
+  try {
+    const crashMod = await import('@react-native-firebase/crashlytics');
+    const crashlytics = crashMod.getCrashlytics();
+    crashMod.log(crashlytics, 'Manual Beta test crash triggered from Widget & Services tab');
+    crashMod.crash(crashlytics);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function sendTestFirebaseEvent(): Promise<boolean> {
+  if (!firebaseReady || Platform.OS === 'web') return false;
+  try {
+    const analyticsMod = await import('@react-native-firebase/analytics');
+    const analytics = analyticsMod.getAnalytics();
+    analyticsMod.logEvent(analytics, 'swipevault_health_ping' as never, {
+      variant: String(Constants.expoConfig?.extra?.appVariant ?? 'beta'),
+      version: String(Constants.expoConfig?.version ?? '1.0.0'),
+    });
+    const crashMod = await import('@react-native-firebase/crashlytics');
+    const crashlytics = crashMod.getCrashlytics();
+    crashMod.recordError(
+      crashlytics,
+      new Error('SwipeVault Beta non-fatal diagnostic verification')
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchRemoteUpdateConfig(): Promise<RemoteUpdateConfig> {
   if (!firebaseReady || Platform.OS === 'web') {
     return DEFAULT_REMOTE_CONFIG;

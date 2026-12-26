@@ -1,4 +1,8 @@
-const { withAndroidManifest, withSettingsGradle } = require('@expo/config-plugins');
+const {
+  withAndroidManifest,
+  withGradleProperties,
+  withSettingsGradle,
+} = require('@expo/config-plugins');
 
 const WINDOWS_CMAKE_SETTINGS_FIX = `
 // Prevent Windows 260-char MAX_PATH failures in Ninja/CMake across :app and all RN C++ libraries
@@ -77,6 +81,20 @@ function withSwipeVaultAndroid(config) {
     const contents = modConfig.modResults.contents;
     if (!contents.includes('CMAKE_OBJECT_PATH_MAX')) {
       modConfig.modResults.contents = `${contents}\n${WINDOWS_CMAKE_SETTINGS_FIX}`;
+    }
+    return modConfig;
+  });
+
+  config = withGradleProperties(config, (modConfig) => {
+    const props = modConfig.modResults;
+    const jvmIdx = props.findIndex(
+      (item) => item.type === 'property' && item.key === 'org.gradle.jvmargs'
+    );
+    const jvmValue = '-Xmx4096m -XX:MaxMetaspaceSize=1024m';
+    if (jvmIdx >= 0) {
+      props[jvmIdx].value = jvmValue;
+    } else {
+      props.push({ type: 'property', key: 'org.gradle.jvmargs', value: jvmValue });
     }
     return modConfig;
   });
