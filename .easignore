@@ -2,12 +2,15 @@
 node_modules/
 .expo/
 dist/
+dist-apks/
 web-build/
 .git/
 
 # Local CNG native directories (generated cleanly on EAS Build)
 /android
 /ios
+modules/*/android/.gradle/
+modules/*/android/build/
 
 # Local secrets & signing keys (supply via EAS Environment Variables / Secrets)
 google-play-service-account.json

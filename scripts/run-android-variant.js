@@ -14,10 +14,16 @@ const PACKAGE_IDS = {
 const targetPackage = PACKAGE_IDS[variant] || PACKAGE_IDS.development;
 const appGradlePath = path.resolve(process.cwd(), 'android', 'app', 'build.gradle');
 
+const hasGoogleServices = fs.existsSync(path.resolve(process.cwd(), 'google-services.json'));
+
 let needsPrebuild = true;
 if (fs.existsSync(appGradlePath)) {
   const gradleText = fs.readFileSync(appGradlePath, 'utf8');
-  if (gradleText.includes(`applicationId '${targetPackage}'`) || gradleText.includes(`applicationId "${targetPackage}"`)) {
+  const hasPackage =
+    gradleText.includes(`applicationId '${targetPackage}'`) ||
+    gradleText.includes(`applicationId "${targetPackage}"`);
+  const hasPerfIfFirebase = !hasGoogleServices || gradleText.includes('firebase-perf');
+  if (hasPackage && hasPerfIfFirebase) {
     needsPrebuild = false;
   }
 }

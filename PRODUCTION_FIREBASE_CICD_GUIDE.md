@@ -9,6 +9,8 @@ This guide explains every **100% FREE** production service wired into SwipeVault
 | Production Need | Free Service Used | Free Tier Allowance |
 | :--- | :--- | :--- |
 | **Crash Reporting** | **Firebase Crashlytics** (Spark Plan) | Unlimited crash reports forever (\$0) |
+| **App Performance Monitoring** | **Firebase Performance + EAS Observe** | Unlimited Firebase Perf + 10,000 MAU EAS Observe (\$0) |
+| **Remote Beta APK Distribution** | **Firebase App Distribution + GitHub Releases** | Free up to **500 testers/project** (\$0) |
 | **User Analytics** | **Google Analytics for Firebase** | Unlimited events & funnels forever (\$0) |
 | **Update Push Notifications** | **Firebase Cloud Messaging (FCM)** | Unlimited push messages forever (\$0) |
 | **In-App Update Banner & Flags** | **Firebase Remote Config** | Unlimited requests forever (\$0) |
@@ -102,3 +104,35 @@ In your GitHub repo -> **Settings -> Secrets and variables -> Actions -> New rep
   - `build-beta-apk` (builds downloadable Release Beta APK)
   - `release-play-store` (builds signed `.aab` & submits to Google Play Internal Track)
 - **Automated Tag Releases:** Pushing a git tag like `git tag v1.0.1 && git push origin v1.0.1` automatically runs tests, builds the production AAB, and submits it to Google Play!
+
+---
+
+## 5. Distributing Release APKs to Many Internal Testers (Firebase App Distribution — \$0 Free)
+
+Firebase App Distribution is **100% free on the Spark Plan** and lets you distribute `SwipeVault Beta` (`com.swipevault.filemanager.beta`) to **up to 500 testers per project** (200 per tester group) via email invite or a shareable **Invite Link**!
+
+### One-Time Setup (2 Minutes)
+1. Open **Firebase Console → `swipevault-5add2` → Run / Release & Monitor → App Distribution** → select **`SwipeVault Beta` (`com.swipevault.filemanager.beta`)** → click **Get Started**.
+2. Go to the **Testers & Groups** tab:
+   - Click **Add group** → name it `Internal Testers` (alias: **`internal-testers`**).
+   - Add tester emails (one-by-one or bulk CSV upload) **OR** click the **Invite links** tab → **New invite link** → select `internal-testers` so anyone with the link can self-register!
+3. Sign in locally once with Firebase CLI:
+   ```powershell
+   npx -y firebase-tools@latest login
+   ```
+
+### Distribute a New Release APK in 1 Command
+```powershell
+npm run distribute:firebase
+```
+*(Or with custom release notes: `node scripts/distribute-firebase.js "Fixed video swipe smoothness"`)*
+
+Firebase automatically emails every tester in `internal-testers` and pushes an instant update alert in Google's **Firebase App Tester** Android app.
+
+### Automated Cloud Distribution from GitHub Actions
+In GitHub → **Settings → Secrets and variables → Actions**, add:
+- `GOOGLE_SERVICES_JSON_BASE64` — Base64 of `google-services.json`
+- `FIREBASE_APP_ID_BETA` — `1:201351143835:android:10c6efc23052f98546813e`
+- `FIREBASE_SERVICE_ACCOUNT_BASE64` — Base64 of a Google Cloud Service Account JSON with the **Firebase App Distribution Admin** role
+
+Then run **Actions → `CD — Internal Tester Release APK (Free)` → Run workflow** to build the signed Release APK in the cloud, attach it to a GitHub Pre-Release, and auto-distribute to all testers in Firebase App Distribution!

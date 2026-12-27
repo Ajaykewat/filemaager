@@ -5,12 +5,18 @@ const {
 } = require('@expo/config-plugins');
 
 const WINDOWS_CMAKE_SETTINGS_FIX = `
-// Prevent Windows 260-char MAX_PATH failures in Ninja/CMake across :app and all RN C++ libraries
+// Prevent Windows 260-char MAX_PATH failures and clang++ LLVM OOM in Ninja/CMake across :app and RN C++ libraries
 if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+  gradle.startParameter.maxWorkerCount = Math.min(gradle.startParameter.maxWorkerCount, 2)
   gradle.beforeProject { proj ->
     def applyCmakeShortPath = {
       proj.android.externalNativeBuild.cmake.buildStagingDirectory = new File(proj.rootDir.toPath().root.toFile(), "sv_c/\${proj.name}")
-      proj.android.defaultConfig.externalNativeBuild.cmake.arguments("-DCMAKE_OBJECT_PATH_MAX=240")
+      proj.android.defaultConfig.externalNativeBuild.cmake.arguments(
+        "-DCMAKE_OBJECT_PATH_MAX=240",
+        "-DCMAKE_JOB_POOLS=compile=2",
+        "-DCMAKE_JOB_POOL_COMPILE=compile",
+        "-DCMAKE_JOB_POOL_LINK=compile"
+      )
     }
     proj.plugins.withId("com.android.library", applyCmakeShortPath)
     proj.plugins.withId("com.android.application", applyCmakeShortPath)

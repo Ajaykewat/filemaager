@@ -18,6 +18,7 @@
     "preview": {
       "distribution": "internal",
       "channel": "preview",
+      "uploadSourceMaps": true,
       "env": {
         "APP_VARIANT": "preview"
       },
@@ -28,6 +29,7 @@
     "production": {
       "autoIncrement": true,
       "channel": "production",
+      "uploadSourceMaps": true,
       "env": {
         "APP_VARIANT": "production"
       },

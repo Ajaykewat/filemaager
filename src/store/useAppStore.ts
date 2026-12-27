@@ -33,6 +33,7 @@ import {
 } from '@/services/storageService';
 import { scheduleCleanupReminders } from '@/services/reminderService';
 import { logAnalyticsEvent } from '@/services/firebaseService';
+import { measurePerformance } from '@/services/perfService';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -112,35 +113,37 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   initialize: async () => {
     if (get().initialized) return;
-    await initDatabase();
-    const [flags, reviewBin, cleanupHistory, totalReclaimedBytes, settings, storageStats] =
-      await Promise.all([
-        loadAllFlags(),
-        loadReviewBin(),
-        loadCleanupHistory(),
-        loadTotalReclaimedBytes(),
-        loadSettings(),
-        getDeviceStorageStats(),
-      ]);
+    await measurePerformance('app_sqlite_and_storage_init', async () => {
+      await initDatabase();
+      const [flags, reviewBin, cleanupHistory, totalReclaimedBytes, settings, storageStats] =
+        await Promise.all([
+          loadAllFlags(),
+          loadReviewBin(),
+          loadCleanupHistory(),
+          loadTotalReclaimedBytes(),
+          loadSettings(),
+          getDeviceStorageStats(),
+        ]);
 
-    const allFilesAccess = SwipeVaultNative.hasAllFilesAccess();
+      const allFilesAccess = SwipeVaultNative.hasAllFilesAccess();
 
-    set({
-      initialized: true,
-      flags,
-      reviewBin,
-      cleanupHistory,
-      totalReclaimedBytes,
-      settings,
-      storageStats,
-      allFilesAccess,
-    });
+      set({
+        initialized: true,
+        flags,
+        reviewBin,
+        cleanupHistory,
+        totalReclaimedBytes,
+        settings,
+        storageStats,
+        allFilesAccess,
+      });
 
-    await syncHomeWidget({
-      stats: storageStats,
-      junkScan: null,
-      queuedDeleteCount: reviewBin.length,
-      reclaimedBytes: totalReclaimedBytes,
+      await syncHomeWidget({
+        stats: storageStats,
+        junkScan: null,
+        queuedDeleteCount: reviewBin.length,
+        reclaimedBytes: totalReclaimedBytes,
+      });
     });
   },
 
@@ -164,16 +167,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().isScanningJunk) return get().junkScan;
     set({ isScanningJunk: true });
     try {
-      const scan = await SwipeVaultNative.scanJunkAndLargeFiles(50 * 1024 * 1024);
-      const stats = await getDeviceStorageStats();
-      set({ junkScan: scan, storageStats: stats, isScanningJunk: false });
-      await syncHomeWidget({
-        stats,
-        junkScan: scan,
-        queuedDeleteCount: get().reviewBin.length,
-        reclaimedBytes: get().totalReclaimedBytes,
+      return await measurePerformance('storage_deep_junk_scan', async () => {
+        const scan = await SwipeVaultNative.scanJunkAndLargeFiles(50 * 1024 * 1024);
+        const stats = await getDeviceStorageStats();
+        set({ junkScan: scan, storageStats: stats, isScanningJunk: false });
+        await syncHomeWidget({
+          stats,
+          junkScan: scan,
+          queuedDeleteCount: get().reviewBin.length,
+          reclaimedBytes: get().totalReclaimedBytes,
+        });
+        return scan;
       });
-      return scan;
     } catch {
       set({ isScanningJunk: false });
       return null;

@@ -105,7 +105,16 @@ export async function initFirebaseServices(): Promise<boolean> {
       // ignore if native crashlytics not linked
     }
 
-    // 2. Firebase Cloud Messaging (FCM) — subscribe to free update announcement topics
+    // 2. Firebase Performance Monitoring (FREE Spark plan — startup, FPS, network & custom traces)
+    try {
+      const perfMod = await import('@react-native-firebase/perf');
+      const perf = perfMod.getPerformance(app);
+      perf.dataCollectionEnabled = true;
+    } catch {
+      // ignore if perf native module unavailable
+    }
+
+    // 3. Firebase Cloud Messaging (FCM) — subscribe to free update announcement topics
     try {
       const msgMod = await import('@react-native-firebase/messaging');
       const messaging = msgMod.getMessaging(app);

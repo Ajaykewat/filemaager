@@ -77,6 +77,7 @@ module.exports = ({ config }) => {
     'expo-sharing',
     'expo-sqlite',
     'expo-background-task',
+    'expo-observe',
     [
       'expo-media-library',
       {
@@ -103,6 +104,7 @@ module.exports = ({ config }) => {
       '@react-native-firebase/app',
       '@react-native-firebase/crashlytics',
       '@react-native-firebase/analytics',
+      '@react-native-firebase/perf',
       '@react-native-firebase/messaging'
     );
   }

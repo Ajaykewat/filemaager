@@ -93,13 +93,13 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'ota-preview'
         env:
           APP_VARIANT: preview
-        run: eas update --channel preview --environment preview --message "${{ inputs.message }}" --non-interactive
+        run: eas update --channel preview --environment preview --upload-source-maps --message "${{ inputs.message }}" --non-interactive
 
       - name: Publish FREE OTA Update -> Production
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'ota-production'
         env:
           APP_VARIANT: production
-        run: eas update --channel production --environment production --message "${{ inputs.message }}" --non-interactive
+        run: eas update --channel production --environment production --upload-source-maps --message "${{ inputs.message }}" --non-interactive
 
       - name: Build Standalone Release Beta APK (EAS Free Tier)
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'build-beta-apk'

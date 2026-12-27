@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,6 +25,13 @@ import {
   sendTestFirebaseEvent,
   triggerTestCrashlyticsCrash,
 } from '@/services/firebaseService';
+import {
+  getBootToInteractiveMs,
+  getRecentPerfMetrics,
+  runPerformanceBenchmarkPing,
+  submitTesterFeedback,
+  type PerfMetricEntry,
+} from '@/services/perfService';
 
 interface LogEntry {
   id: string;
@@ -43,6 +51,11 @@ export default function CrashLabScreen() {
 
   const [didCrashLastTime, setDidCrashLastTime] = useState(false);
   const [hasUnsentReports, setHasUnsentReports] = useState(false);
+  const [perfMetrics, setPerfMetrics] = useState<PerfMetricEntry[]>(() => getRecentPerfMetrics());
+  const [bootMs] = useState<number | null>(() => getBootToInteractiveMs());
+  const [feedbackRating, setFeedbackRating] = useState<number>(5);
+  const [feedbackNote, setFeedbackNote] = useState<string>('');
+  const [sendingFeedback, setSendingFeedback] = useState(false);
 
   const [logs, setLogs] = useState<LogEntry[]>([
     {
@@ -144,6 +157,33 @@ export default function CrashLabScreen() {
     );
   };
 
+  const handlePerformancePing = async () => {
+    const res = await runPerformanceBenchmarkPing();
+    setPerfMetrics(getRecentPerfMetrics());
+    appendLog(
+      `Performance trace (${res.durationMs} ms) — Firebase Perf: ${res.firebasePerfSent ? 'sent' : 'off'}, EAS Observe: ${res.observeSent ? 'flushed' : 'queued'}`,
+      'success'
+    );
+  };
+
+  const handleSendTesterFeedback = async () => {
+    setSendingFeedback(true);
+    try {
+      const ok = await submitTesterFeedback(feedbackRating, feedbackNote);
+      if (ok) {
+        setFeedbackNote('');
+        appendLog(
+          `Submitted ${feedbackRating}/5 tester feedback to EAS Observe & Analytics!`,
+          'success'
+        );
+      } else {
+        appendLog('Tester feedback skipped on web preview.', 'info');
+      }
+    } finally {
+      setSendingFeedback(false);
+    }
+  };
+
   return (
     <View
       style={[
@@ -170,9 +210,9 @@ export default function CrashLabScreen() {
         </Pressable>
 
         <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: theme.text }]}>Crashlytics Test Lab</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Performance & Crash Lab</Text>
           <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-            Verify live Firebase crashes, non-fatals & analytics
+            EAS Observe, Firebase Perf, Crashlytics & Tester Feedback
           </Text>
         </View>
       </View>
@@ -188,7 +228,7 @@ export default function CrashLabScreen() {
               ]}
             />
             <Text style={[styles.statusTitle, { color: theme.text }]}>
-              {firebaseConnected ? 'Firebase Crashlytics Active' : 'Firebase Not Linked'}
+              {firebaseConnected ? 'Firebase + EAS Observe Active' : 'EAS Observe Active (Firebase Unlinked)'}
             </Text>
           </View>
           <Text style={[styles.statusMeta, { color: theme.textSecondary }]}>
@@ -246,46 +286,101 @@ export default function CrashLabScreen() {
               In Debug mode (`npm run android`), Expo Dev Launcher intercepts native crashes to show a red error screen instead of terminating the process — so Firebase Crashlytics never receives a fatal crash report.
             </Text>
             <Text style={[styles.statusMeta, { color: theme.text, marginTop: 4 }]}>
-              To unlock the Firebase Crashlytics Dashboard, run the standalone Beta Release build (`npm run android:beta`), tap Force Native Fatal Crash, and reopen the app once!
+              Run the standalone Beta Release build (`npm run android:beta`) to test fatal crashes and live performance dispatch.
             </Text>
           </GlassCard>
         )}
 
+        {/* Live App Performance Metrics */}
+        <Text style={[styles.sectionLabel, { color: theme.text }]}>
+          Live App Performance Telemetry
+        </Text>
+        <GlassCard contentStyle={styles.statusCard}>
+          <View style={styles.perfHeaderRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.statusTitle, { color: theme.text }]}>
+                Boot to Interactive: {bootMs !== null ? `${bootMs} ms` : 'Measuring...'}
+              </Text>
+              <Text style={[styles.statusMeta, { color: theme.textMuted }]}>
+                EAS Observe (free 10K MAU) + Firebase Performance (free Spark)
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setPerfMetrics(getRecentPerfMetrics())}
+              style={[
+                styles.refreshChip,
+                { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+              ]}
+            >
+              <Ionicons name="refresh" size={14} color={theme.primary} />
+            </Pressable>
+          </View>
+
+          {perfMetrics.length === 0 ? (
+            <Text style={[styles.statusMeta, { color: theme.textMuted, marginTop: 6 }]}>
+              No local traces yet. Browse tabs or tap Run Performance Trace below.
+            </Text>
+          ) : (
+            perfMetrics.slice(0, 6).map((m) => (
+              <View key={m.id} style={styles.metricRow}>
+                <Text style={[styles.metricName, { color: theme.textSecondary }]} numberOfLines={1}>
+                  {m.name}
+                </Text>
+                <Text
+                  style={[
+                    styles.metricValue,
+                    { color: m.durationMs < 500 ? theme.success : theme.warning },
+                  ]}
+                >
+                  {m.durationMs} ms
+                </Text>
+              </View>
+            ))
+          )}
+        </GlassCard>
+
         {/* Action Triggers */}
-        <Text style={[styles.sectionLabel, { color: theme.text }]}>Crash & Event Triggers</Text>
+        <Text style={[styles.sectionLabel, { color: theme.text }]}>
+          Performance, Analytics & Crash Triggers
+        </Text>
 
         <GlassCard contentStyle={styles.triggerList}>
           <Pressable
-            style={[styles.triggerBtn, { backgroundColor: theme.danger }]}
-            onPress={handleNativeFatalCrash}
+            style={[
+              styles.triggerBtn,
+              { backgroundColor: theme.primarySoft, borderWidth: 1, borderColor: theme.primary },
+            ]}
+            onPress={handlePerformancePing}
           >
-            <Ionicons name="flame" size={20} color="#FFFFFF" />
+            <Ionicons name="speedometer" size={20} color={theme.primary} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.triggerTitleWhite}>Force Native Fatal Crash</Text>
-              <Text style={styles.triggerSubWhite}>
-                Calls crashlytics.crash() — reopen app after crash to upload
+              <Text style={[styles.triggerTitle, { color: theme.text }]}>
+                Run Performance Trace & Flush Metrics
+              </Text>
+              <Text style={[styles.triggerSub, { color: theme.textSecondary }]}>
+                Sends live trace to Firebase Perf + flushes EAS Observe dashboard
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
+            <Ionicons name="chevron-forward" size={18} color={theme.primary} />
           </Pressable>
 
           <Pressable
             style={[
               styles.triggerBtn,
-              { backgroundColor: theme.dangerSoft, borderWidth: 1, borderColor: theme.danger },
+              { backgroundColor: theme.successSoft, borderWidth: 1, borderColor: theme.success },
             ]}
-            onPress={handleJsUnhandledError}
+            onPress={handleAnalyticsPing}
           >
-            <Ionicons name="warning" size={20} color={theme.danger} />
+            <Ionicons name="analytics" size={20} color={theme.success} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.triggerTitle, { color: theme.text }]}>
-                Force Unhandled JS Error
+                Send Live Analytics Event
               </Text>
               <Text style={[styles.triggerSub, { color: theme.textSecondary }]}>
-                Throws uncaught JS exception to test JS stack-trace capture
+                Fires swipevault_crash_lab_ping to Google Analytics
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={theme.danger} />
+            <Ionicons name="chevron-forward" size={18} color={theme.success} />
           </Pressable>
 
           <Pressable
@@ -310,37 +405,100 @@ export default function CrashLabScreen() {
           <Pressable
             style={[
               styles.triggerBtn,
-              { backgroundColor: theme.successSoft, borderWidth: 1, borderColor: theme.success },
+              { backgroundColor: theme.dangerSoft, borderWidth: 1, borderColor: theme.danger },
             ]}
-            onPress={handleAnalyticsPing}
+            onPress={handleJsUnhandledError}
           >
-            <Ionicons name="analytics" size={20} color={theme.success} />
+            <Ionicons name="warning" size={20} color={theme.danger} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.triggerTitle, { color: theme.text }]}>
-                Send Live Analytics Event
+                Force Unhandled JS Error
               </Text>
               <Text style={[styles.triggerSub, { color: theme.textSecondary }]}>
-                Fires swipevault_crash_lab_ping to Google Analytics
+                Throws uncaught JS exception to test JS stack-trace capture
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={theme.success} />
+            <Ionicons name="chevron-forward" size={18} color={theme.danger} />
+          </Pressable>
+
+          <Pressable
+            style={[styles.triggerBtn, { backgroundColor: theme.danger }]}
+            onPress={handleNativeFatalCrash}
+          >
+            <Ionicons name="flame" size={20} color="#FFFFFF" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.triggerTitleWhite}>Force Native Fatal Crash</Text>
+              <Text style={styles.triggerSubWhite}>
+                Calls crashlytics.crash() — reopen app after crash to upload
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
           </Pressable>
         </GlassCard>
 
-        {/* Step-by-Step Verification Instructions */}
-        <GlassCard contentStyle={styles.guideCard}>
-          <Text style={[styles.guideTitle, { color: theme.text }]}>
-            How to View Your Crash Report
+        {/* Remote Internal Tester Feedback */}
+        <Text style={[styles.sectionLabel, { color: theme.text }]}>
+          Internal Tester Feedback (Remote)
+        </Text>
+        <GlassCard contentStyle={styles.statusCard}>
+          <Text style={[styles.statusMeta, { color: theme.textSecondary, marginBottom: 8 }]}>
+            Testing this Beta APK? Rate smoothness & send a note straight to the developer&apos;s EAS Observe dashboard:
           </Text>
-          <Text style={[styles.guideStep, { color: theme.textSecondary }]}>
-            1. Tap <Text style={{ fontWeight: '800', color: theme.text }}>Force Native Fatal Crash</Text> above.
-          </Text>
-          <Text style={[styles.guideStep, { color: theme.textSecondary }]}>
-            2. Reopen <Text style={{ fontWeight: '800', color: theme.text }}>SwipeVault Beta</Text> right away so Crashlytics uploads the report.
-          </Text>
-          <Text style={[styles.guideStep, { color: theme.textSecondary }]}>
-            3. Open Firebase Console → <Text style={{ fontWeight: '800', color: theme.text }}>Crashlytics</Text> → select <Text style={{ fontWeight: '800', color: theme.text }}>{packageId}</Text>. Reports appear within 2–5 minutes.
-          </Text>
+          <View style={styles.starsRow}>
+            {[1, 2, 3, 4, 5].map((star) => (
+              <Pressable
+                key={star}
+                onPress={() => setFeedbackRating(star)}
+                style={[
+                  styles.starBtn,
+                  {
+                    backgroundColor:
+                      star <= feedbackRating ? theme.primarySoft : theme.surfaceElevated,
+                    borderColor: star <= feedbackRating ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={star <= feedbackRating ? 'star' : 'star-outline'}
+                  size={18}
+                  color={star <= feedbackRating ? theme.primary : theme.textMuted}
+                />
+              </Pressable>
+            ))}
+          </View>
+          <TextInput
+            value={feedbackNote}
+            onChangeText={setFeedbackNote}
+            placeholder="Report lag, UI glitch, or device feedback..."
+            placeholderTextColor={theme.textMuted}
+            multiline
+            style={[
+              styles.feedbackInput,
+              {
+                color: theme.text,
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+              },
+            ]}
+          />
+          <Pressable
+            style={[
+              styles.triggerBtn,
+              {
+                backgroundColor: theme.primary,
+                justifyContent: 'center',
+                marginTop: 8,
+                opacity: sendingFeedback ? 0.6 : 1,
+              },
+            ]}
+            disabled={sendingFeedback}
+            onPress={handleSendTesterFeedback}
+          >
+            <Ionicons name="send" size={16} color="#FFFFFF" />
+            <Text style={styles.triggerTitleWhite}>
+              {sendingFeedback ? 'Sending Feedback...' : 'Send Tester Feedback'}
+            </Text>
+          </Pressable>
         </GlassCard>
 
         {/* Live Session Log */}
@@ -425,6 +583,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  perfHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  refreshChip: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metricRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  metricName: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  metricValue: {
+    fontSize: 12,
+    fontWeight: '800',
+    marginLeft: 10,
+  },
   sectionLabel: {
     fontSize: 15,
     fontWeight: '800',
@@ -459,18 +647,26 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
-  guideCard: {
-    padding: 16,
-    gap: 6,
+  starsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
   },
-  guideTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    marginBottom: 2,
+  starBtn: {
+    flex: 1,
+    height: 38,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  guideStep: {
-    fontSize: 12,
-    lineHeight: 18,
+  feedbackInput: {
+    minHeight: 72,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    fontSize: 13,
+    textAlignVertical: 'top',
   },
   logCard: {
     padding: 14,

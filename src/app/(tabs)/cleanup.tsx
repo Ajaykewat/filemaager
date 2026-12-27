@@ -463,9 +463,9 @@ export default function WidgetAndRemindersScreen() {
             ]}
             onPress={() => router.push('/crash-lab')}
           >
-            <Ionicons name="flask-outline" size={16} color={theme.danger} />
+            <Ionicons name="speedometer-outline" size={16} color={theme.danger} />
             <Text style={[styles.testNotifText, { color: theme.danger }]}>
-              Open Crashlytics & Analytics Test Lab
+              Open Performance, Tester & Crash Lab
             </Text>
           </Pressable>
 

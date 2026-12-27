@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet } from 'react-native';
+import Constants from 'expo-constants';
 import { Stack, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
+import { Observe, ObserveRoot, useObserve } from 'expo-observe';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
@@ -11,13 +13,31 @@ import { useAppStore } from '@/store/useAppStore';
 import { ToastBanner } from '@/components/ToastBanner';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { initFirebaseServices, logScreenView } from '@/services/firebaseService';
+import { getAppJsStartTime, recordTimingMetric } from '@/services/perfService';
 import '@/services/reminderService';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-export default function RootLayout() {
+// Configure EAS Observe at module scope before any screen mounts (FREE up to 10K MAU)
+try {
+  Observe.configure({
+    environment: String(Constants.expoConfig?.extra?.appVariant ?? 'development'),
+    dispatchingEnabled: true,
+    dispatchInDebug: false,
+    integrations: {
+      'expo-router': true,
+      'expo-image': true,
+      'react-native-reanimated': true,
+    },
+  });
+} catch {
+  // Safe fallback in test/web environments
+}
+
+function RootLayout() {
   const theme = useTheme();
   const pathname = usePathname();
+  const { markInteractive } = useObserve();
   const initialized = useAppStore((s) => s.initialized);
   const hasCompletedOnboarding = useAppStore((s) => s.settings.hasCompletedOnboarding);
   const initialize = useAppStore((s) => s.initialize);
@@ -26,6 +46,7 @@ export default function RootLayout() {
 
   const [splashDone, setSplashDone] = useState(false);
   const redirectedRef = useRef(false);
+  const markedInteractiveRef = useRef(false);
 
   useEffect(() => {
     // Hand off seamlessly from native static splash into our custom AnimatedSplash overlay
@@ -74,7 +95,24 @@ export default function RootLayout() {
 
   const handleSplashFinish = useCallback(() => {
     setSplashDone(true);
-  }, []);
+    if (!markedInteractiveRef.current) {
+      markedInteractiveRef.current = true;
+      const bootMs = Date.now() - getAppJsStartTime();
+      recordTimingMetric('app.boot_to_interactive', bootMs, {
+        onboardingDone: hasCompletedOnboarding,
+      });
+      try {
+        markInteractive({
+          params: {
+            variant: String(Constants.expoConfig?.extra?.appVariant ?? 'development'),
+            onboardingDone: hasCompletedOnboarding,
+          },
+        });
+      } catch {
+        // non-fatal
+      }
+    }
+  }, [hasCompletedOnboarding, markInteractive]);
 
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: theme.background }]}>
@@ -118,6 +156,8 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+export default ObserveRoot.wrap(RootLayout);
 
 const styles = StyleSheet.create({
   root: {

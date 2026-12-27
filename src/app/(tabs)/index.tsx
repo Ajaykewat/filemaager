@@ -31,6 +31,7 @@ import {
   fetchMediaByAlbumTitle,
   fetchMediaByCategory,
 } from '@/services/mediaService';
+import { measurePerformance } from '@/services/perfService';
 import { formatBytes } from '@/utils/format';
 import type { SwipeCategory, SwipeMediaItem } from '@/types/media';
 
@@ -136,12 +137,17 @@ export default function SwipeFeedScreen() {
           setLoading(false);
           return;
         }
-        const [fetched, albums] = await Promise.all([
-          selectedAlbum
-            ? fetchMediaByAlbumTitle(selectedAlbum, 120)
-            : fetchMediaByCategory(category, 100, 0),
-          fetchDeviceAlbums(),
-        ]);
+        const [fetched, albums] = await measurePerformance(
+          'media_feed_load',
+          () =>
+            Promise.all([
+              selectedAlbum
+                ? fetchMediaByAlbumTitle(selectedAlbum, 120)
+                : fetchMediaByCategory(category, 100, 0),
+              fetchDeviceAlbums(),
+            ]),
+          { scope: selectedAlbum ? 'album' : category }
+        );
         if (!active) return;
         setDeviceAlbums(albums);
         setAllItems(fetched);
