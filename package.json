@@ -53,7 +53,7 @@
   },
   "scripts": {
     "start": "expo start --dev-client",
-    "android": "expo run:android",
+    "android": "node scripts/run-android-variant.js development debug",
     "android:beta": "node scripts/run-android-variant.js preview release",
     "android:prod-local": "node scripts/run-android-variant.js production release",
     "ios": "expo run:ios",

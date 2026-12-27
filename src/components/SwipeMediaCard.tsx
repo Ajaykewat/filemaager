@@ -89,8 +89,8 @@ export function SwipeMediaCard({
   };
 
   const panGesture = Gesture.Pan()
-    .activeOffsetX([-18, 18])
-    .failOffsetY([-22, 22])
+    .activeOffsetX([-22, 22])
+    .failOffsetY([-14, 14])
     .onUpdate((event) => {
       translateX.value = event.translationX;
     })
@@ -305,6 +305,9 @@ export function SwipeMediaCard({
               {item.mediaType === 'video' ? 'Video' : 'Photo'} • {item.width}×{item.height} •{' '}
               {formatRelativeDate(item.creationTime)}
             </Text>
+            <Text style={styles.gestureHint} numberOfLines={1}>
+              ↑ Scroll for next • ← Swipe Delete • Swipe Keep →
+            </Text>
           </View>
 
           <View style={styles.triageButtons}>
@@ -465,6 +468,12 @@ const styles = StyleSheet.create({
     color: '#CBD5E1',
     fontSize: 12,
     fontWeight: '500',
+  },
+  gestureHint: {
+    color: 'rgba(165, 180, 252, 0.92)',
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 2,
   },
   triageButtons: {
     flexDirection: 'row',

@@ -23,6 +23,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
+import { GlassBackdrop } from '@/components/GlassBackdrop';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -357,6 +358,7 @@ export default function OnboardingScreen() {
         },
       ]}
     >
+      <GlassBackdrop />
       {/* Top Bar: Brand + Skip */}
       <View style={styles.topBar}>
         <View style={styles.topBrand}>

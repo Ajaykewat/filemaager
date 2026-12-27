@@ -90,7 +90,7 @@ function withSwipeVaultAndroid(config) {
     const jvmIdx = props.findIndex(
       (item) => item.type === 'property' && item.key === 'org.gradle.jvmargs'
     );
-    const jvmValue = '-Xmx4096m -XX:MaxMetaspaceSize=1024m';
+    const jvmValue = '-Xmx3072m -XX:MaxMetaspaceSize=768m';
     if (jvmIdx >= 0) {
       props[jvmIdx].value = jvmValue;
     } else {

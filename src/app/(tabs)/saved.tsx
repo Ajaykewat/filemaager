@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
+import { GlassBackdrop } from '@/components/GlassBackdrop';
 import { formatBytes, formatRelativeDate } from '@/utils/format';
 import type { MediaFlags, SwipeMediaItem } from '@/types/media';
 
@@ -80,7 +81,9 @@ export default function SavedCollectionsScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top']}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <GlassBackdrop />
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.text }]}>Saved Collections</Text>
         <Text style={[styles.subtitle, { color: theme.textMuted }]}>
@@ -256,7 +259,8 @@ export default function SavedCollectionsScreen() {
           </View>
         )}
       </Modal>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 

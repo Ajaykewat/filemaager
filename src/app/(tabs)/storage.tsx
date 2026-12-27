@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SwipeVaultNative } from 'swipevault-native';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
+import { GlassBackdrop } from '@/components/GlassBackdrop';
 import { StorageMeterCard } from '@/components/StorageMeterCard';
 import { formatBytes } from '@/utils/format';
 
@@ -161,7 +162,9 @@ export default function StorageDashboardScreen() {
   }, [junkScan]);
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top']}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <GlassBackdrop />
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -384,7 +387,8 @@ export default function StorageDashboardScreen() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 

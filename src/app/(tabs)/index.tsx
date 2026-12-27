@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   LayoutChangeEvent,
   Pressable,
   ScrollView,
@@ -9,20 +8,27 @@ import {
   Text,
   View,
 } from 'react-native';
+import { FlatList as GestureFlatList } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
+import type { AlbumMetadata } from 'expo-media-library';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
+import { GlassBackdrop } from '@/components/GlassBackdrop';
+import { GlassCard } from '@/components/GlassCard';
 import { SwipeMediaCard } from '@/components/SwipeMediaCard';
+import { MediaRibbon } from '@/components/MediaRibbon';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import {
   askMediaPermissions,
   checkMediaPermissions,
   DEMO_SWIPE_ITEMS,
+  fetchDeviceAlbums,
+  fetchMediaByAlbumTitle,
   fetchMediaByCategory,
 } from '@/services/mediaService';
 import { formatBytes } from '@/utils/format';
@@ -36,6 +42,9 @@ const CATEGORIES: { id: SwipeCategory; label: string; icon: keyof typeof Ionicon
   { id: 'large_videos', label: 'Large Videos', icon: 'film-outline' },
   { id: 'recent', label: 'Last 7 Days', icon: 'time-outline' },
 ];
+
+const RIBBON_RESERVED_HEIGHT = 98;
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 60 };
 
 export default function SwipeFeedScreen() {
   const theme = useTheme();
@@ -53,15 +62,18 @@ export default function SwipeFeedScreen() {
   const saveToGallery = useAppStore((s) => s.saveToGallery);
   const showToast = useAppStore((s) => s.showToast);
 
+  const reelsListRef = useRef<GestureFlatList<SwipeMediaItem>>(null);
   const [category, setCategory] = useState<SwipeCategory>('all');
-  const [viewMode, setViewMode] = useState<'deck' | 'reels'>('deck');
+  const [selectedAlbum, setSelectedAlbum] = useState<string | null>(null);
+  const [deviceAlbums, setDeviceAlbums] = useState<AlbumMetadata[]>([]);
+  const [showRibbon, setShowRibbon] = useState(true);
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [useDemoDeck, setUseDemoDeck] = useState(false);
   const [loading, setLoading] = useState(true);
   const [allItems, setAllItems] = useState<SwipeMediaItem[]>([]);
   const [sessionHandledIds, setSessionHandledIds] = useState<Set<string>>(new Set());
-  const [cardAreaHeight, setCardAreaHeight] = useState(540);
-  const [activeReelId, setActiveReelId] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [stageHeight, setStageHeight] = useState(540);
 
   const binIdSet = useMemo(() => new Set(reviewBin.map((i) => i.id)), [reviewBin]);
   const binBytes = useMemo(
@@ -70,12 +82,12 @@ export default function SwipeFeedScreen() {
   );
 
   const loadFeed = useCallback(
-    async (selectedCategory: SwipeCategory, demoOverride = false) => {
+    async (selectedCategory: SwipeCategory, albumTitle: string | null, demoOverride = false) => {
       setLoading(true);
       try {
         if (demoOverride) {
           setAllItems(DEMO_SWIPE_ITEMS);
-          setActiveReelId(DEMO_SWIPE_ITEMS[0]?.id ?? null);
+          setActiveIndex(0);
           setLoading(false);
           return;
         }
@@ -86,9 +98,15 @@ export default function SwipeFeedScreen() {
           setLoading(false);
           return;
         }
-        const fetched = await fetchMediaByCategory(selectedCategory, 80, 0);
+        const [fetched, albums] = await Promise.all([
+          albumTitle
+            ? fetchMediaByAlbumTitle(albumTitle, 120)
+            : fetchMediaByCategory(selectedCategory, 100, 0),
+          fetchDeviceAlbums(),
+        ]);
+        setDeviceAlbums(albums);
         setAllItems(fetched);
-        setActiveReelId(fetched[0]?.id ?? null);
+        setActiveIndex(0);
       } catch {
         setAllItems([]);
       } finally {
@@ -105,7 +123,7 @@ export default function SwipeFeedScreen() {
         if (useDemoDeck) {
           if (active) {
             setAllItems(DEMO_SWIPE_ITEMS);
-            setActiveReelId(DEMO_SWIPE_ITEMS[0]?.id ?? null);
+            setActiveIndex(0);
             setLoading(false);
           }
           return;
@@ -118,10 +136,16 @@ export default function SwipeFeedScreen() {
           setLoading(false);
           return;
         }
-        const fetched = await fetchMediaByCategory(category, 80, 0);
+        const [fetched, albums] = await Promise.all([
+          selectedAlbum
+            ? fetchMediaByAlbumTitle(selectedAlbum, 120)
+            : fetchMediaByCategory(category, 100, 0),
+          fetchDeviceAlbums(),
+        ]);
         if (!active) return;
+        setDeviceAlbums(albums);
         setAllItems(fetched);
-        setActiveReelId(fetched[0]?.id ?? null);
+        setActiveIndex(0);
       } catch {
         if (active) setAllItems([]);
       } finally {
@@ -131,7 +155,7 @@ export default function SwipeFeedScreen() {
     return () => {
       active = false;
     };
-  }, [category, useDemoDeck]);
+  }, [category, selectedAlbum, useDemoDeck]);
 
   const visibleItems = useMemo(() => {
     return allItems.filter(
@@ -139,12 +163,20 @@ export default function SwipeFeedScreen() {
     );
   }, [allItems, binIdSet, sessionHandledIds]);
 
+  const safeIndex =
+    visibleItems.length > 0 ? Math.min(activeIndex, visibleItems.length - 1) : 0;
+
+  const reelItemHeight = Math.max(
+    showRibbon ? stageHeight - RIBBON_RESERVED_HEIGHT : stageHeight,
+    300
+  );
+
   const handleGrantPermission = async () => {
     const res = await askMediaPermissions();
     setHasPermission(res.granted);
     if (res.granted) {
       setUseDemoDeck(false);
-      await loadFeed(category, false);
+      await loadFeed(category, selectedAlbum, false);
     } else {
       showToast('Media permission is needed to browse your gallery');
     }
@@ -199,333 +231,367 @@ export default function SwipeFeedScreen() {
 
   const onAreaLayout = (e: LayoutChangeEvent) => {
     const h = Math.floor(e.nativeEvent.layout.height);
-    if (h > 260) setCardAreaHeight(h);
+    if (h > 260) setStageHeight(h);
   };
 
-  const onViewableItemsChanged = useCallback(
-    ({ viewableItems }: { viewableItems: { item: SwipeMediaItem }[] }) => {
-      const first = viewableItems[0]?.item;
-      if (first) setActiveReelId(first.id);
+  const handleRibbonSelect = useCallback(
+    (index: number) => {
+      setActiveIndex(index);
+      try {
+        reelsListRef.current?.scrollToIndex({ index, animated: true });
+      } catch {
+        // ignore if list hasn't measured yet
+      }
     },
     []
   );
 
-  const topCard = visibleItems[0];
-  const nextCard = visibleItems[1];
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: { index?: number | null }[] }) => {
+      const idx = viewableItems[0]?.index;
+      if (typeof idx === 'number' && idx >= 0) {
+        setActiveIndex(idx);
+      }
+    },
+    []
+  );
 
   const usedPercent = Math.min(Math.max(storageStats?.usedPercent ?? 0, 0), 100);
+  const sourceLabel =
+    selectedAlbum ??
+    CATEGORIES.find((c) => c.id === category)?.label ??
+    'All Media';
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: theme.background }]}
-      edges={['top', 'left', 'right']}
-    >
-      {/* Row 1: Brand + Mode Toggle + Review Bin (Zero Overlap at Any Width) */}
-      <View style={styles.header}>
-        <View style={styles.brandRow}>
-          <Image
-            source={require('../../../assets/logo-badge.png')}
-            style={styles.brandLogo}
-            contentFit="cover"
-          />
-          <Text style={[styles.brand, { color: theme.text }]} numberOfLines={1}>
-            SwipeVault
-          </Text>
-        </View>
-
-        <View style={styles.headerActions}>
-          {/* Mode Toggle: Swipe Deck vs Vertical Reels Scroll */}
-          <Pressable
-            style={[
-              styles.modeToggle,
-              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-            ]}
-            onPress={() => setViewMode((m) => (m === 'deck' ? 'reels' : 'deck'))}
-          >
-            <Ionicons
-              name={viewMode === 'deck' ? 'albums-outline' : 'swap-vertical'}
-              size={15}
-              color={theme.text}
+    <View style={[styles.root, { backgroundColor: theme.background }]}>
+      <GlassBackdrop />
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+        {/* Row 1: Brand + Ribbon Toggle + Review Bin */}
+        <View style={styles.header}>
+          <View style={styles.brandRow}>
+            <Image
+              source={require('../../../assets/logo-badge.png')}
+              style={styles.brandLogo}
+              contentFit="cover"
             />
-            <Text style={[styles.modeToggleText, { color: theme.text }]}>
-              {viewMode === 'deck' ? 'Deck' : 'Reels'}
+            <Text style={[styles.brand, { color: theme.text }]} numberOfLines={1}>
+              SwipeVault
             </Text>
-          </Pressable>
+          </View>
 
-          {/* Batch Review Bin Pill */}
-          <Pressable
-            style={[
-              styles.binPill,
-              {
-                backgroundColor: reviewBin.length > 0 ? theme.danger : theme.surfaceElevated,
-                borderColor: reviewBin.length > 0 ? theme.danger : theme.border,
-              },
-            ]}
-            onPress={() => router.push('/review-bin')}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={14}
-              color={reviewBin.length > 0 ? '#FFFFFF' : theme.textSecondary}
-            />
-            <Text
+          <View style={styles.headerActions}>
+            <Pressable
               style={[
-                styles.binPillText,
-                { color: reviewBin.length > 0 ? '#FFFFFF' : theme.textSecondary },
+                styles.glassChipBtn,
+                {
+                  backgroundColor: showRibbon ? theme.primarySoft : theme.glassFill,
+                  borderColor: showRibbon ? theme.primary : theme.glassBorder,
+                },
               ]}
-              numberOfLines={1}
+              onPress={() => setShowRibbon((v) => !v)}
             >
-              {reviewBin.length > 0 ? `${reviewBin.length} • ${formatBytes(binBytes, 0)}` : 'Bin'}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Row 2: Dedicated Live Storage Status Bar (Tappable -> Storage Dashboard) */}
-      {storageStats && (
-        <Pressable
-          style={[
-            styles.storageStrip,
-            { backgroundColor: theme.surface, borderColor: theme.border },
-          ]}
-          onPress={() => router.push('/storage')}
-        >
-          <View style={styles.storageStripLeft}>
-            <Ionicons
-              name="hardware-chip-outline"
-              size={14}
-              color={usedPercent >= 85 ? theme.danger : theme.primary}
-            />
-            <Text style={[styles.storageStripText, { color: theme.text }]} numberOfLines={1}>
-              {formatBytes(storageStats.freeBytes)} free
-            </Text>
-            <View style={[styles.miniBarTrack, { backgroundColor: theme.surfaceMuted }]}>
-              <LinearGradient
-                colors={usedPercent >= 85 ? ['#F43F5E', '#FB7185'] : ['#6366F1', '#EC4899']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={[styles.miniBarFill, { width: `${usedPercent}%` }]}
+              <Ionicons
+                name="film-outline"
+                size={15}
+                color={showRibbon ? theme.primary : theme.text}
               />
-            </View>
-            <Text style={[styles.storageStripPct, { color: theme.textMuted }]}>
-              {Math.round(usedPercent)}%
-            </Text>
-          </View>
-
-          <View style={styles.storageStripRight}>
-            <Text style={[styles.storageStripAction, { color: theme.primary }]}>Storage</Text>
-            <Ionicons name="chevron-forward" size={14} color={theme.primary} />
-          </View>
-        </Pressable>
-      )}
-
-      {/* Automatic Hybrid OTA + Firebase Remote Config Play Store Update Banner */}
-      <UpdateBanner />
-
-      {/* Category Filter Rail */}
-      <View style={styles.categoryWrap}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryList}
-        >
-          {CATEGORIES.map((cat) => {
-            const active = category === cat.id;
-            return (
-              <Pressable
-                key={cat.id}
-                onPress={() => {
-                  setCategory(cat.id);
-                  setSessionHandledIds(new Set());
-                }}
+              <Text
                 style={[
-                  styles.categoryChip,
-                  {
-                    backgroundColor: active ? theme.primary : theme.surface,
-                    borderColor: active ? theme.primary : theme.border,
-                  },
+                  styles.modeToggleText,
+                  { color: showRibbon ? theme.primary : theme.text },
                 ]}
               >
+                Ribbon
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.binPill,
+                {
+                  backgroundColor: reviewBin.length > 0 ? theme.danger : theme.glassFill,
+                  borderColor: reviewBin.length > 0 ? theme.danger : theme.glassBorder,
+                },
+              ]}
+              onPress={() => router.push('/review-bin')}
+            >
+              <Ionicons
+                name="trash-outline"
+                size={14}
+                color={reviewBin.length > 0 ? '#FFFFFF' : theme.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.binPillText,
+                  { color: reviewBin.length > 0 ? '#FFFFFF' : theme.textSecondary },
+                ]}
+                numberOfLines={1}
+              >
+                {reviewBin.length > 0 ? `${reviewBin.length} • ${formatBytes(binBytes, 0)}` : 'Bin'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Row 2: Frosted Glass Storage Strip */}
+        {storageStats && (
+          <Pressable style={styles.storageStripWrap} onPress={() => router.push('/storage')}>
+            <GlassCard borderRadius={14} intensity={26} contentStyle={styles.storageStripInner}>
+              <View style={styles.storageStripLeft}>
                 <Ionicons
-                  name={cat.icon}
+                  name="hardware-chip-outline"
                   size={14}
-                  color={active ? '#FFFFFF' : theme.textSecondary}
+                  color={usedPercent >= 85 ? theme.danger : theme.primary}
                 />
-                <Text
+                <Text style={[styles.storageStripText, { color: theme.text }]} numberOfLines={1}>
+                  {formatBytes(storageStats.freeBytes)} free
+                </Text>
+                <View style={[styles.miniBarTrack, { backgroundColor: theme.surfaceMuted }]}>
+                  <LinearGradient
+                    colors={usedPercent >= 85 ? ['#F43F5E', '#FB7185'] : ['#6366F1', '#EC4899']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={[styles.miniBarFill, { width: `${usedPercent}%` }]}
+                  />
+                </View>
+                <Text style={[styles.storageStripPct, { color: theme.textMuted }]}>
+                  {Math.round(usedPercent)}%
+                </Text>
+              </View>
+
+              <View style={styles.storageStripRight}>
+                <Text style={[styles.storageStripAction, { color: theme.primary }]}>Storage</Text>
+                <Ionicons name="chevron-forward" size={14} color={theme.primary} />
+              </View>
+            </GlassCard>
+          </Pressable>
+        )}
+
+        {/* Automatic Hybrid OTA + Firebase Remote Config Play Store Update Banner */}
+        <UpdateBanner />
+
+        {/* Category & Album Filter Rail */}
+        <View style={styles.categoryWrap}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoryList}
+          >
+            {CATEGORIES.map((cat) => {
+              const active = !selectedAlbum && category === cat.id;
+              return (
+                <Pressable
+                  key={cat.id}
+                  onPress={() => {
+                    setSelectedAlbum(null);
+                    setCategory(cat.id);
+                    setSessionHandledIds(new Set());
+                    setActiveIndex(0);
+                  }}
                   style={[
-                    styles.categoryLabel,
-                    { color: active ? '#FFFFFF' : theme.textSecondary },
+                    styles.categoryChip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.glassFill,
+                      borderColor: active ? theme.primary : theme.glassBorder,
+                    },
                   ]}
                 >
-                  {cat.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+                  <Ionicons
+                    name={cat.icon}
+                    size={13}
+                    color={active ? '#FFFFFF' : theme.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.categoryLabel,
+                      { color: active ? '#FFFFFF' : theme.textSecondary },
+                    ]}
+                  >
+                    {cat.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
 
-      {/* Main Media Triage Stage */}
-      <View style={styles.stage} onLayout={onAreaLayout}>
-        {loading ? (
-          <View style={styles.centerState}>
-            <ActivityIndicator size="large" color={theme.primary} />
-            <Text style={[styles.stateSub, { color: theme.textMuted }]}>
-              Loading your offline media...
-            </Text>
-          </View>
-        ) : !hasPermission && !useDemoDeck ? (
-          <View style={[styles.onboardingCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={[styles.iconHalo, { backgroundColor: theme.primarySoft }]}>
-              <Ionicons name="images" size={38} color={theme.primary} />
-            </View>
-            <Text style={[styles.stateTitle, { color: theme.text }]}>
-              Swipe Clean Your Gallery Offline
-            </Text>
-            <Text style={[styles.stateSub, { color: theme.textSecondary }]}>
-              Swipe left to queue unwanted photos & videos in your Batch Review Bin, swipe right to
-              keep, or double-tap to like and bookmark — 100% private and offline.
-            </Text>
+            {deviceAlbums.slice(0, 12).map((alb, idx) => {
+              const active = selectedAlbum === alb.title;
+              return (
+                <Pressable
+                  key={`album-${alb.id}-${idx}`}
+                  onPress={() => {
+                    setSelectedAlbum(alb.title);
+                    setSessionHandledIds(new Set());
+                    setActiveIndex(0);
+                  }}
+                  style={[
+                    styles.categoryChip,
+                    {
+                      backgroundColor: active ? '#EC4899' : theme.glassFill,
+                      borderColor: active ? '#EC4899' : theme.glassBorder,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="albums-outline"
+                    size={13}
+                    color={active ? '#FFFFFF' : theme.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.categoryLabel,
+                      { color: active ? '#FFFFFF' : theme.textSecondary },
+                    ]}
+                  >
+                    {alb.title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
 
-            <Pressable
-              style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
-              onPress={handleGrantPermission}
-            >
-              <Ionicons name="shield-checkmark" size={18} color="#FFFFFF" />
-              <Text style={styles.primaryBtnText}>Allow Media Access</Text>
-            </Pressable>
-
-            <Pressable
-              style={[styles.secondaryBtn, { borderColor: theme.border }]}
-              onPress={() => setUseDemoDeck(true)}
-            >
-              <Text style={[styles.secondaryBtnText, { color: theme.textSecondary }]}>
-                Try Interactive Demo Deck
+        {/* Instagram Reels-Style Vertical Scroll Feed + Left/Right Swipe + 2-Way Filmstrip Ribbon */}
+        <View style={styles.stage} onLayout={onAreaLayout}>
+          {loading ? (
+            <View style={styles.centerState}>
+              <ActivityIndicator size="large" color={theme.primary} />
+              <Text style={[styles.stateSub, { color: theme.textMuted }]}>
+                Loading your offline media...
               </Text>
-            </Pressable>
-          </View>
-        ) : visibleItems.length === 0 ? (
-          <View style={[styles.onboardingCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={[styles.iconHalo, { backgroundColor: theme.successSoft }]}>
-              <Ionicons name="checkmark-done-circle" size={42} color={theme.success} />
             </View>
-            <Text style={[styles.stateTitle, { color: theme.text }]}>
-              All Caught Up!
-            </Text>
-            <Text style={[styles.stateSub, { color: theme.textSecondary }]}>
-              You’ve reviewed every item in this category.
-              {reviewBin.length > 0
-                ? ` Ready to reclaim ${formatBytes(binBytes)} from ${reviewBin.length} queued items!`
-                : ' Switch category or check Storage for junk & cache.'}
-            </Text>
+          ) : !hasPermission && !useDemoDeck ? (
+            <GlassCard style={styles.onboardingWrap} contentStyle={styles.onboardingCard}>
+              <View style={[styles.iconHalo, { backgroundColor: theme.primarySoft }]}>
+                <Ionicons name="images" size={38} color={theme.primary} />
+              </View>
+              <Text style={[styles.stateTitle, { color: theme.text }]}>
+                Scroll Reels & Swipe Clean Offline
+              </Text>
+              <Text style={[styles.stateSub, { color: theme.textSecondary }]}>
+                Scroll vertically through your photos & videos like Instagram Reels, swipe left to
+                delete or right to keep, and scrub albums with the live glass ribbon.
+              </Text>
 
-            {reviewBin.length > 0 && (
               <Pressable
-                style={[styles.primaryBtn, { backgroundColor: theme.danger }]}
-                onPress={() => router.push('/review-bin')}
+                style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                onPress={handleGrantPermission}
               >
-                <Ionicons name="trash" size={18} color="#FFFFFF" />
-                <Text style={styles.primaryBtnText}>
-                  Review & Free {formatBytes(binBytes)}
+                <Ionicons name="shield-checkmark" size={18} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>Allow Media Access</Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.secondaryBtn, { borderColor: theme.glassBorder }]}
+                onPress={() => setUseDemoDeck(true)}
+              >
+                <Text style={[styles.secondaryBtnText, { color: theme.textSecondary }]}>
+                  Try Interactive Demo Reels
                 </Text>
               </Pressable>
-            )}
-
-            <Pressable
-              style={[styles.secondaryBtn, { borderColor: theme.border }]}
-              onPress={() => {
-                setSessionHandledIds(new Set());
-                loadFeed(category, useDemoDeck);
-              }}
-            >
-              <Text style={[styles.secondaryBtnText, { color: theme.textSecondary }]}>
-                Refresh Category
+            </GlassCard>
+          ) : visibleItems.length === 0 ? (
+            <GlassCard style={styles.onboardingWrap} contentStyle={styles.onboardingCard}>
+              <View style={[styles.iconHalo, { backgroundColor: theme.successSoft }]}>
+                <Ionicons name="checkmark-done-circle" size={42} color={theme.success} />
+              </View>
+              <Text style={[styles.stateTitle, { color: theme.text }]}>All Caught Up!</Text>
+              <Text style={[styles.stateSub, { color: theme.textSecondary }]}>
+                You’ve reviewed every item in {sourceLabel}.
+                {reviewBin.length > 0
+                  ? ` Ready to reclaim ${formatBytes(binBytes)} from ${reviewBin.length} queued items!`
+                  : ' Pick another album or check Storage for junk & cache.'}
               </Text>
-            </Pressable>
-          </View>
-        ) : viewMode === 'deck' ? (
-          <View style={styles.deckWrapper}>
-            {/* Subtle background peek card */}
-            {nextCard && (
-              <View
-                style={[styles.peekCard, { height: Math.max(cardAreaHeight - 12, 320) }]}
-                pointerEvents="none"
-              >
-                <SwipeMediaCard
-                  item={nextCard}
-                  flags={flags[nextCard.id]}
-                  isActive={false}
-                  autoPlayVideos={false}
-                  canUndo={false}
-                  height={Math.max(cardAreaHeight - 12, 320)}
-                  onSwipeDelete={() => {}}
-                  onSwipeKeep={() => {}}
-                  onToggleLike={() => {}}
-                  onToggleBookmark={() => {}}
-                  onSaveToGallery={() => {}}
-                  onShare={() => {}}
-                  onUndo={() => {}}
-                />
-              </View>
-            )}
 
-            {topCard && (
-              <SwipeMediaCard
-                key={topCard.id}
-                item={topCard}
-                flags={flags[topCard.id]}
-                isActive={true}
-                autoPlayVideos={settings.autoPlayVideos}
-                canUndo={swipeUndoStack.length > 0}
-                height={Math.max(cardAreaHeight - 8, 320)}
-                onSwipeDelete={handleSwipeDelete}
-                onSwipeKeep={handleSwipeKeep}
-                onToggleLike={toggleLike}
-                onToggleBookmark={toggleBookmark}
-                onSaveToGallery={(it) => saveToGallery(it)}
-                onShare={handleShare}
-                onUndo={handleUndo}
-              />
-            )}
-          </View>
-        ) : (
-          <FlatList
-            data={visibleItems}
-            keyExtractor={(item) => item.id}
-            pagingEnabled
-            decelerationRate="fast"
-            showsVerticalScrollIndicator={false}
-            snapToInterval={cardAreaHeight}
-            snapToAlignment="start"
-            onViewableItemsChanged={onViewableItemsChanged}
-            viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
-            renderItem={({ item }) => (
-              <View style={{ height: cardAreaHeight, paddingBottom: 8 }}>
-                <SwipeMediaCard
-                  item={item}
-                  flags={flags[item.id]}
-                  isActive={activeReelId === item.id}
-                  autoPlayVideos={settings.autoPlayVideos}
-                  canUndo={swipeUndoStack.length > 0}
-                  height={Math.max(cardAreaHeight - 10, 320)}
-                  onSwipeDelete={handleSwipeDelete}
-                  onSwipeKeep={handleSwipeKeep}
-                  onToggleLike={toggleLike}
-                  onToggleBookmark={toggleBookmark}
-                  onSaveToGallery={(it) => saveToGallery(it)}
-                  onShare={handleShare}
-                  onUndo={handleUndo}
+              {reviewBin.length > 0 && (
+                <Pressable
+                  style={[styles.primaryBtn, { backgroundColor: theme.danger }]}
+                  onPress={() => router.push('/review-bin')}
+                >
+                  <Ionicons name="trash" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>
+                    Review & Free {formatBytes(binBytes)}
+                  </Text>
+                </Pressable>
+              )}
+
+              <Pressable
+                style={[styles.secondaryBtn, { borderColor: theme.glassBorder }]}
+                onPress={() => {
+                  setSessionHandledIds(new Set());
+                  loadFeed(category, selectedAlbum, useDemoDeck);
+                }}
+              >
+                <Text style={[styles.secondaryBtnText, { color: theme.textSecondary }]}>
+                  Refresh {sourceLabel}
+                </Text>
+              </Pressable>
+            </GlassCard>
+          ) : (
+            <View style={styles.reelsColumn}>
+              {/* Vertical Instagram Reels Paged Feed with Native Gesture-Handler FlatList */}
+              <View style={{ height: reelItemHeight }}>
+                <GestureFlatList
+                  ref={reelsListRef}
+                  data={visibleItems}
+                  keyExtractor={(item) => item.id}
+                  pagingEnabled
+                  decelerationRate="fast"
+                  showsVerticalScrollIndicator={false}
+                  snapToInterval={reelItemHeight}
+                  snapToAlignment="start"
+                  disableIntervalMomentum
+                  getItemLayout={(_, index) => ({
+                    length: reelItemHeight,
+                    offset: reelItemHeight * index,
+                    index,
+                  })}
+                  onScrollToIndexFailed={() => {}}
+                  onViewableItemsChanged={onViewableItemsChanged}
+                  viewabilityConfig={VIEWABILITY_CONFIG}
+                  renderItem={({ item, index }) => (
+                    <View style={{ height: reelItemHeight, paddingBottom: 4 }}>
+                      <SwipeMediaCard
+                        item={item}
+                        flags={flags[item.id]}
+                        isActive={index === safeIndex}
+                        autoPlayVideos={settings.autoPlayVideos}
+                        canUndo={swipeUndoStack.length > 0}
+                        height={Math.max(reelItemHeight - 4, 280)}
+                        onSwipeDelete={handleSwipeDelete}
+                        onSwipeKeep={handleSwipeKeep}
+                        onToggleLike={toggleLike}
+                        onToggleBookmark={toggleBookmark}
+                        onSaveToGallery={(it) => saveToGallery(it)}
+                        onShare={handleShare}
+                        onUndo={handleUndo}
+                      />
+                    </View>
+                  )}
                 />
               </View>
-            )}
-          />
-        )}
-      </View>
-    </SafeAreaView>
+
+              {/* 2-Way Synced Frosted-Glass Media Scroll Ribbon */}
+              {showRibbon && (
+                <MediaRibbon
+                  items={visibleItems}
+                  activeIndex={safeIndex}
+                  flags={flags}
+                  sourceLabel={sourceLabel}
+                  onSelectIndex={handleRibbonSelect}
+                />
+              )}
+            </View>
+          )}
+        </View>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   container: {
     flex: 1,
   },
@@ -562,16 +628,42 @@ const styles = StyleSheet.create({
     gap: 8,
     flexShrink: 0,
   },
-  storageStrip: {
+  glassChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  modeToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  binPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  binPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  storageStripWrap: {
+    marginHorizontal: 14,
+    marginBottom: 8,
+  },
+  storageStripInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginHorizontal: 16,
-    marginBottom: 8,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 12,
-    borderWidth: 1,
     gap: 10,
   },
   storageStripLeft: {
@@ -610,45 +702,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-  modeToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  modeToggleText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  binPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  binPillText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
   categoryWrap: {
-    paddingBottom: 10,
+    paddingBottom: 8,
   },
   categoryList: {
-    paddingHorizontal: 16,
-    gap: 8,
+    paddingHorizontal: 14,
+    gap: 7,
   },
   categoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
   },
@@ -661,17 +727,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingBottom: 6,
   },
-  deckWrapper: {
+  reelsColumn: {
     flex: 1,
-    justifyContent: 'center',
-  },
-  peekCard: {
-    position: 'absolute',
-    left: 10,
-    right: 10,
-    top: 10,
-    opacity: 0.45,
-    transform: [{ scale: 0.96 }],
+    justifyContent: 'space-between',
   },
   centerState: {
     flex: 1,
@@ -679,10 +737,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
   },
+  onboardingWrap: {
+    marginTop: 24,
+  },
   onboardingCard: {
-    marginTop: 28,
-    borderRadius: 24,
-    borderWidth: 1,
     padding: 24,
     alignItems: 'center',
     gap: 14,

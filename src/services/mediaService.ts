@@ -157,10 +157,77 @@ export async function fetchMediaByCategory(
 export async function fetchDeviceAlbums(): Promise<AlbumMetadata[]> {
   if (Platform.OS === 'web') return [];
   try {
-    return await Album.getAlbumsMetadata();
+    const raw = await Album.getAlbumsMetadata();
+    const seenIds = new Set<string>();
+    const seenTitles = new Set<string>();
+    const unique: AlbumMetadata[] = [];
+
+    for (const alb of raw) {
+      const title = (alb.title ?? '').trim();
+      if (!title) continue;
+      const normTitle = title.toLowerCase();
+      const idKey = String(alb.id ?? normTitle);
+      if (seenIds.has(idKey) || seenTitles.has(normTitle)) continue;
+      seenIds.add(idKey);
+      seenTitles.add(normTitle);
+      unique.push({ ...alb, id: idKey, title });
+    }
+
+    return unique;
   } catch {
     return [];
   }
+}
+
+export async function fetchMediaByAlbumTitle(
+  albumTitle: string,
+  limit = 100
+): Promise<SwipeMediaItem[]> {
+  if (Platform.OS === 'web') return [];
+  const album = await Album.get(albumTitle).catch(() => null);
+  if (!album) return [];
+
+  const assets = await new Query()
+    .album(album)
+    .orderBy({ key: AssetField.CREATION_TIME, ascending: false })
+    .limit(limit)
+    .exe();
+
+  const hydrated = await Promise.all(
+    assets.map(async (asset): Promise<SwipeMediaItem | null> => {
+      try {
+        const info = await asset.getInfo();
+        const kind: 'image' | 'video' =
+          info.mediaType === MediaType.VIDEO ? 'video' : 'image';
+        const duration = info.duration ?? 0;
+        const sizeBytes = await resolveSizeBytes(
+          info.uri,
+          info.width,
+          info.height,
+          kind,
+          duration
+        );
+        return {
+          id: info.id,
+          uri: info.uri,
+          filename: info.filename || 'Media Item',
+          mediaType: kind,
+          width: info.width || 1080,
+          height: info.height || 1920,
+          duration,
+          creationTime: info.creationTime ?? Date.now(),
+          modificationTime: info.modificationTime ?? Date.now(),
+          sizeBytes,
+          albumName: albumTitle,
+          isSystemFavorite: Boolean(info.isFavorite),
+        };
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  return hydrated.filter((item): item is SwipeMediaItem => item !== null);
 }
 
 export async function toggleSystemFavorite(assetId: string, isFavorite: boolean): Promise<void> {

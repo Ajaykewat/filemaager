@@ -14,6 +14,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
+import { GlassBackdrop } from '@/components/GlassBackdrop';
 import { formatBytes, formatRelativeDate } from '@/utils/format';
 
 export default function ReviewBinModal() {
@@ -71,6 +72,7 @@ export default function ReviewBinModal() {
         },
       ]}
     >
+      <GlassBackdrop />
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <Pressable style={styles.iconBtn} onPress={() => router.back()}>
           <Ionicons name="close" size={24} color={theme.text} />

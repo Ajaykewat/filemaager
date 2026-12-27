@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import type { StorageStats } from 'swipevault-native';
+import { GlassCard } from '@/components/GlassCard';
 import { useTheme } from '@/theme/colors';
 import { formatBytes } from '@/utils/format';
 
@@ -43,12 +44,7 @@ export function StorageMeterCard({
       : theme.successSoft;
 
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: theme.surface, borderColor: theme.border },
-      ]}
-    >
+    <GlassCard borderRadius={24} intensity={36} contentStyle={styles.card}>
       <View style={styles.topRow}>
         <View>
           <Text style={[styles.caption, { color: theme.textMuted }]}>
@@ -90,7 +86,7 @@ export function StorageMeterCard({
         </Text>
       </View>
 
-      <View style={[styles.statsFooter, { borderTopColor: theme.border }]}>
+      <View style={[styles.statsFooter, { borderTopColor: theme.glassBorder }]}>
         <View style={styles.footerMetric}>
           <Ionicons name="sparkles" size={16} color={theme.success} />
           <View>
@@ -103,7 +99,7 @@ export function StorageMeterCard({
           </View>
         </View>
 
-        <View style={[styles.divider, { backgroundColor: theme.border }]} />
+        <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
 
         <View style={styles.footerMetric}>
           <Ionicons name="trash-bin" size={16} color={theme.danger} />
@@ -117,14 +113,12 @@ export function StorageMeterCard({
           </View>
         </View>
       </View>
-    </View>
+    </GlassCard>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 22,
-    borderWidth: 1,
     padding: 18,
     gap: 14,
   },

@@ -20,6 +20,7 @@ import type { AlbumMetadata } from 'expo-media-library';
 import { SwipeVaultNative, type FileEntry } from 'swipevault-native';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
+import { GlassBackdrop } from '@/components/GlassBackdrop';
 import { fetchDeviceAlbums } from '@/services/mediaService';
 import { formatBytes, formatRelativeDate } from '@/utils/format';
 
@@ -215,7 +216,9 @@ export default function FoldersScreen() {
   const displayPath = currentPath.replace(rootPath, 'Internal Storage') || 'Internal Storage';
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top']}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <GlassBackdrop />
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       {/* Header */}
       <View style={styles.header}>
         <View>
@@ -522,7 +525,8 @@ export default function FoldersScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 

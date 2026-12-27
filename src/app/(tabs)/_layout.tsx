@@ -1,5 +1,8 @@
 import React from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Tabs } from 'expo-router';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/colors';
@@ -10,6 +13,7 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const reviewCount = useAppStore((s) => s.reviewBin.length);
   const bottomInset = Math.max(insets.bottom, 8);
+  const isDark = theme.blurTint === 'dark';
 
   return (
     <Tabs
@@ -17,10 +21,41 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: theme.textMuted,
+        tabBarBackground: () => (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: theme.tabBarBg,
+                borderTopWidth: 1,
+                borderTopColor: theme.glassBorder,
+              },
+            ]}
+          >
+            {Platform.OS === 'ios' ? (
+              <BlurView
+                intensity={42}
+                tint={theme.blurTint}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : (
+              <LinearGradient
+                colors={
+                  isDark
+                    ? ['rgba(255,255,255,0.07)', 'rgba(10,12,24,0.22)']
+                    : ['rgba(255,255,255,0.75)', 'rgba(241,245,249,0.55)']
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+            )}
+          </View>
+        ),
         tabBarStyle: {
-          backgroundColor: theme.tabBarBg,
-          borderTopColor: theme.border,
-          borderTopWidth: 1,
+          backgroundColor: 'transparent',
+          borderTopWidth: 0,
+          elevation: 0,
           height: 58 + bottomInset,
           paddingTop: 6,
           paddingBottom: bottomInset,

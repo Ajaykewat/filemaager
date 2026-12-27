@@ -59,7 +59,7 @@ export async function initFirebaseServices(): Promise<boolean> {
     const app = appMod.getApp();
     firebaseReady = true;
 
-    // 1. Crashlytics
+    // 1. Crashlytics + Bridgeless RN 0.88 global JS exception bridge
     try {
       const crashMod = await import('@react-native-firebase/crashlytics');
       const crashlytics = crashMod.getCrashlytics(app);
@@ -68,6 +68,39 @@ export async function initFirebaseServices(): Promise<boolean> {
         app_variant: String(Constants.expoConfig?.extra?.appVariant ?? 'development'),
         app_version: String(Constants.expoConfig?.version ?? '1.0.0'),
       });
+
+      // Immediately flush any queued crash reports from a previous crashed session
+      const hasUnsent = await crashMod.checkForUnsentReports(crashlytics).catch(() => false);
+      if (hasUnsent) {
+        crashMod.sendUnsentReports(crashlytics);
+      }
+
+      // Forward unhandled JS errors in React Native Bridgeless to Crashlytics automatically
+      const globalAny = globalThis as unknown as {
+        ErrorUtils?: {
+          getGlobalHandler?: () => ((error: unknown, isFatal?: boolean) => void) | undefined;
+          setGlobalHandler?: (handler: (error: unknown, isFatal?: boolean) => void) => void;
+        };
+      };
+      const prevHandler = globalAny.ErrorUtils?.getGlobalHandler?.();
+      if (globalAny.ErrorUtils?.setGlobalHandler) {
+        globalAny.ErrorUtils.setGlobalHandler((error: unknown, isFatal?: boolean) => {
+          try {
+            const errObj = error instanceof Error ? error : new Error(String(error));
+            crashMod.log(
+              crashlytics,
+              `Unhandled JS exception (fatal=${Boolean(isFatal)}): ${errObj.message}`
+            );
+            crashMod.recordError(crashlytics, errObj);
+            crashMod.sendUnsentReports(crashlytics);
+          } catch {
+            // ignore
+          }
+          if (prevHandler) {
+            prevHandler(error, isFatal);
+          }
+        });
+      }
     } catch {
       // ignore if native crashlytics not linked
     }
@@ -146,12 +179,44 @@ export async function recordCrashlyticsError(error: Error, context?: string): Pr
   }
 }
 
+export async function getCrashlyticsDiagnostics(): Promise<{
+  didCrashPreviously: boolean;
+  hasUnsentReports: boolean;
+}> {
+  if (!firebaseReady || Platform.OS === 'web') {
+    return { didCrashPreviously: false, hasUnsentReports: false };
+  }
+  try {
+    const crashMod = await import('@react-native-firebase/crashlytics');
+    const crashlytics = crashMod.getCrashlytics();
+    const [didCrashPreviously, hasUnsentReports] = await Promise.all([
+      crashMod.didCrashOnPreviousExecution(crashlytics),
+      crashMod.checkForUnsentReports(crashlytics),
+    ]);
+    return { didCrashPreviously, hasUnsentReports };
+  } catch {
+    return { didCrashPreviously: false, hasUnsentReports: false };
+  }
+}
+
+export async function flushCrashlyticsReports(): Promise<boolean> {
+  if (!firebaseReady || Platform.OS === 'web') return false;
+  try {
+    const crashMod = await import('@react-native-firebase/crashlytics');
+    const crashlytics = crashMod.getCrashlytics();
+    crashMod.sendUnsentReports(crashlytics);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function triggerTestCrashlyticsCrash(): Promise<boolean> {
   if (!firebaseReady || Platform.OS === 'web') return false;
   try {
     const crashMod = await import('@react-native-firebase/crashlytics');
     const crashlytics = crashMod.getCrashlytics();
-    crashMod.log(crashlytics, 'Manual Beta test crash triggered from Widget & Services tab');
+    crashMod.log(crashlytics, 'Manual Beta test crash triggered from Crashlytics Test Lab');
     crashMod.crash(crashlytics);
     return true;
   } catch {

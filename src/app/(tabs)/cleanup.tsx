@@ -21,6 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SwipeVaultNative } from 'swipevault-native';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
+import { GlassBackdrop } from '@/components/GlassBackdrop';
 import { buildWidgetStatusMessage } from '@/services/storageService';
 import { sendTestCleanupReminder } from '@/services/reminderService';
 import {
@@ -156,10 +157,9 @@ export default function WidgetAndRemindersScreen() {
   };
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: theme.background }]}
-      edges={['top', 'left', 'right']}
-    >
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <GlassBackdrop />
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View>
           <Text style={[styles.title, { color: theme.text }]}>Widget & Reminders</Text>
@@ -456,6 +456,19 @@ export default function WidgetAndRemindersScreen() {
             )}
           </Pressable>
 
+          <Pressable
+            style={[
+              styles.testNotifBtn,
+              { backgroundColor: theme.dangerSoft, borderColor: theme.danger },
+            ]}
+            onPress={() => router.push('/crash-lab')}
+          >
+            <Ionicons name="flask-outline" size={16} color={theme.danger} />
+            <Text style={[styles.testNotifText, { color: theme.danger }]}>
+              Open Crashlytics & Analytics Test Lab
+            </Text>
+          </Pressable>
+
           {firebaseReady && appVariant !== 'PRODUCTION' && (
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Pressable
@@ -560,7 +573,8 @@ export default function WidgetAndRemindersScreen() {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 

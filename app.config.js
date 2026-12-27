@@ -7,9 +7,9 @@ const APP_VARIANT =
 
 const VARIANT_CONFIG = {
   development: {
-    name: 'SwipeVault Dev',
-    packageId: 'com.swipevault.filemanager.dev',
-    scheme: 'swipevault-dev',
+    name: 'SwipeVault Beta',
+    packageId: 'com.swipevault.filemanager.beta',
+    scheme: 'swipevault-beta',
     adaptiveBg: '#1E1B4B',
   },
   preview: {
@@ -26,7 +26,7 @@ const VARIANT_CONFIG = {
   },
 };
 
-function resolveGoogleServicesFile(variant) {
+function resolveGoogleServicesFile(variant, expectedPackageId) {
   const rootDir = process.cwd();
   const candidates = [
     process.env.GOOGLE_SERVICES_JSON,
@@ -35,8 +35,17 @@ function resolveGoogleServicesFile(variant) {
   ].filter(Boolean);
 
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      return candidate;
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+      const packages = (parsed.client || []).map(
+        (c) => c?.client_info?.android_client_info?.package_name
+      );
+      if (packages.includes(expectedPackageId)) {
+        return candidate;
+      }
+    } catch {
+      // ignore invalid JSON
     }
   }
   return undefined;
@@ -46,7 +55,7 @@ const DEFAULT_EAS_PROJECT_ID = 'b615e752-02d7-4b92-9b91-3b95b599888e';
 
 module.exports = ({ config }) => {
   const current = VARIANT_CONFIG[APP_VARIANT];
-  const googleServicesFile = resolveGoogleServicesFile(APP_VARIANT);
+  const googleServicesFile = resolveGoogleServicesFile(APP_VARIANT, current.packageId);
   const firebaseEnabled = Boolean(googleServicesFile);
   const easProjectId = process.env.EAS_PROJECT_ID || DEFAULT_EAS_PROJECT_ID;
 

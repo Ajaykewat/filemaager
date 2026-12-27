@@ -1,9 +1,0 @@
-com.swipevault.nativebridge.swipevault-native-pngs-0 E:\AI_Projects\filemaager\modules\swipevault-native\android\build\generated\res\pngs\debug
-com.swipevault.nativebridge.swipevault-native-updated_navigation_xml-1 E:\AI_Projects\filemaager\modules\swipevault-native\android\build\generated\updated_navigation_xml\debug
-com.swipevault.nativebridge.swipevault-native-mergeDebugResources-2 E:\AI_Projects\filemaager\modules\swipevault-native\android\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
-com.swipevault.nativebridge.swipevault-native-mergeDebugResources-3 E:\AI_Projects\filemaager\modules\swipevault-native\android\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
-com.swipevault.nativebridge.swipevault-native-debug-4 E:\AI_Projects\filemaager\modules\swipevault-native\android\build\intermediates\merged_res\debug\mergeDebugResources
-com.swipevault.nativebridge.swipevault-native-debug-5 E:\AI_Projects\filemaager\modules\swipevault-native\android\build\intermediates\packaged_res\debug\packageDebugResources
-com.swipevault.nativebridge.swipevault-native-debug-6 E:\AI_Projects\filemaager\modules\swipevault-native\android\src\debug\res
-com.swipevault.nativebridge.swipevault-native-main-7 E:\AI_Projects\filemaager\modules\swipevault-native\android\src\main\res
-gradleHome-0 C:\Users\RYZEN\.gradle
