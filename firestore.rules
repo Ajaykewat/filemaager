@@ -1,0 +1,167 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// SwipeVault is an offline-first Expo/React Native mobile app with
+// NO Firebase Auth user accounts. The only client-accessible
+// Firestore path is the write-once `bug_reports` dropbox submitted
+// via the Cloud Firestore REST API ("Shake to Report Issue").
+//
+// Collection: bug_reports
+// Document ID: {reportId} (auto-generated or client UUID, 1..128 chars)
+// Access:
+//   - create: Unauthenticated write-once dropbox (strictly schema-validated)
+//   - read / update / delete: Denied for all clients (developer triages
+//     via Firebase Console or Admin SDK, which bypasses Security Rules)
+// Fields (all 13 required; no extraneous fields permitted):
+//   - category: string (required, enum: 'ui_glitch' | 'crash_freeze' |
+//               'media_swipe' | 'folders' | 'widget' | 'other')
+//   - comment: string (required, 1..2000 chars) - user issue description
+//   - screenRoute: string (required, 1..200 chars) - active app route
+//   - appVersion: string (required, 1..32 chars) - semantic app version
+//   - appVariant: string (required, enum: 'development' | 'preview' | 'production')
+//   - platform: string (required, enum: 'android' | 'ios' | 'web')
+//   - osVersion: string (required, 0..64 chars) - device OS version string
+//   - storageFreeBytes: int or float (required, 0..1000000000000000) - free bytes
+//   - storageUsedPercent: int or float (required, 0..100) - used storage percent
+//   - hasScreenshot: bool (required) - whether a JPEG screenshot is attached
+//   - screenshotDataUri: string (required; "" when hasScreenshot == false;
+//                        starts with "data:image/jpeg;base64," with payload and
+//                        total size <= 450000 chars when hasScreenshot == true)
+//   - logs: list (required, size <= 60) - bounded diagnostic log entries
+//   - createdAtMs: int (required, > 0 and <= 4102444800000) - client epoch ms
+//
+// All other collections and nested subcollections are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Enforce exact schema: document must contain ONLY the allowed keys
+    // AND MUST contain ALL required keys.
+    function hasExactFields(data, fields) {
+      return data.keys().hasOnly(fields) && data.keys().hasAll(fields);
+    }
+
+    // Validate string type and inclusive character length bounds
+    function isValidString(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    // Validate string type against an explicit allowlist of enum values
+    function isValidEnum(value, allowedValues) {
+      return value is string && value in allowedValues;
+    }
+
+    // Validate numeric type (int or float) and inclusive range bounds.
+    // NaN fails >= / <= comparisons in CEL; finite upper bound blocks +Infinity.
+    function isValidNumberInRange(value, minVal, maxVal) {
+      return (value is int || value is float) &&
+        value >= minVal &&
+        value <= maxVal;
+    }
+
+    // Validate list type and maximum cardinality
+    function isValidList(value, maxSize) {
+      return value is list && value.size() <= maxSize;
+    }
+
+    // Validate screenshot attachment consistency and size limit (<= 450,000 chars).
+    // Uses O(1) prefix slicing instead of regex over up to 450KB to avoid RE2
+    // evaluation limits while strictly enforcing the JPEG base64 data URI prefix.
+    function isValidScreenshot(hasScreenshot, dataUri) {
+      return hasScreenshot is bool &&
+        dataUri is string &&
+        (
+          (!hasScreenshot && dataUri == '') ||
+          (
+            hasScreenshot &&
+            dataUri.size() > 23 &&
+            dataUri.size() <= 450000 &&
+            dataUri[0:23] == 'data:image/jpeg;base64,'
+          )
+        );
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidBugReport(data) {
+      let requiredFields = [
+        'category',
+        'comment',
+        'screenRoute',
+        'appVersion',
+        'appVariant',
+        'platform',
+        'osVersion',
+        'storageFreeBytes',
+        'storageUsedPercent',
+        'hasScreenshot',
+        'screenshotDataUri',
+        'logs',
+        'createdAtMs'
+      ];
+
+      return hasExactFields(data, requiredFields) &&
+        isValidEnum(data.category, [
+          'ui_glitch',
+          'crash_freeze',
+          'media_swipe',
+          'folders',
+          'widget',
+          'other'
+        ]) &&
+        isValidString(data.comment, 1, 2000) &&
+        isValidString(data.screenRoute, 1, 200) &&
+        isValidString(data.appVersion, 1, 32) &&
+        isValidEnum(data.appVariant, ['development', 'preview', 'production']) &&
+        isValidEnum(data.platform, ['android', 'ios', 'web']) &&
+        isValidString(data.osVersion, 0, 64) &&
+        isValidNumberInRange(data.storageFreeBytes, 0, 1000000000000000) &&
+        isValidNumberInRange(data.storageUsedPercent, 0, 100) &&
+        isValidScreenshot(data.hasScreenshot, data.screenshotDataUri) &&
+        isValidList(data.logs, 60) &&
+        data.createdAtMs is int &&
+        data.createdAtMs > 0 &&
+        data.createdAtMs <= 4102444800000;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Write-once dropbox for SwipeVault "Shake to Report Issue" submissions.
+    // Unauthenticated creation is intentionally allowed because SwipeVault is
+    // an offline-first app with no user accounts; all reads, updates, and
+    // deletes are strictly blocked for clients.
+    match /bug_reports/{reportId} {
+      allow create: if reportId.size() >= 1 &&
+        reportId.size() <= 128 &&
+        isValidBugReport(request.resource.data);
+      allow read: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
+    // Explicitly deny all access to any other collection or subcollection
+    // (including any nested subcollections under bug_reports/{reportId}/**).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

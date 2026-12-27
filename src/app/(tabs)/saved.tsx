@@ -10,11 +10,14 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { GlassBackdrop } from '@/components/GlassBackdrop';
+import { GlassCard } from '@/components/GlassCard';
+import { moveMediaToPrivateVault } from '@/services/vaultService';
 import { formatBytes, formatRelativeDate } from '@/utils/format';
 import type { MediaFlags, SwipeMediaItem } from '@/types/media';
 
@@ -43,6 +46,7 @@ export default function SavedCollectionsScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const flags = useAppStore((s) => s.flags);
+  const adminUnlocked = useAppStore((s) => s.adminUnlocked);
   const toggleLike = useAppStore((s) => s.toggleLike);
   const toggleBookmark = useAppStore((s) => s.toggleBookmark);
   const saveToGallery = useAppStore((s) => s.saveToGallery);
@@ -80,6 +84,20 @@ export default function SavedCollectionsScreen() {
     }
   };
 
+  const handleLockToVault = async (flag: MediaFlags) => {
+    if (flag.assetId.startsWith('demo-')) {
+      showToast('Demo items cannot be moved to Private Vault');
+      return;
+    }
+    const moved = await moveMediaToPrivateVault(flagToMediaItem(flag), false);
+    if (moved) {
+      setSelected(null);
+      showToast('Locked copy saved in Private Vault!');
+    } else {
+      showToast('Could not move item to Private Vault');
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <GlassBackdrop />
@@ -90,6 +108,22 @@ export default function SavedCollectionsScreen() {
           Your bookmarked, liked, and kept photos & videos
         </Text>
       </View>
+
+      {/* Biometric + PIN Private Vault Banner */}
+      <Pressable style={styles.vaultBannerWrap} onPress={() => router.push('/vault')}>
+        <GlassCard borderRadius={18} contentStyle={styles.vaultBanner}>
+          <View style={[styles.vaultIcon, { backgroundColor: theme.primarySoft }]}>
+            <Ionicons name="shield-checkmark" size={20} color={theme.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.vaultTitle, { color: theme.text }]}>Private Media Vault</Text>
+            <Text style={[styles.vaultSub, { color: theme.textMuted }]}>
+              Biometric + PIN lock • Hidden offline sandbox
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={theme.primary} />
+        </GlassCard>
+      </Pressable>
 
       {/* Instagram-style Segmented Bar */}
       <View style={[styles.segmentBar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -249,11 +283,21 @@ export default function SavedCollectionsScreen() {
 
                 <Pressable
                   style={styles.lightboxAction}
-                  onPress={() => handleShare(activeSelected)}
+                  onPress={() => handleLockToVault(activeSelected)}
                 >
-                  <Ionicons name="paper-plane-outline" size={22} color="#FFFFFF" />
-                  <Text style={styles.lightboxActionText}>Share</Text>
+                  <Ionicons name="lock-closed-outline" size={22} color="#A78BFA" />
+                  <Text style={styles.lightboxActionText}>Vault</Text>
                 </Pressable>
+
+                {adminUnlocked && (
+                  <Pressable
+                    style={styles.lightboxAction}
+                    onPress={() => handleShare(activeSelected)}
+                  >
+                    <Ionicons name="paper-plane-outline" size={22} color="#FFFFFF" />
+                    <Text style={styles.lightboxActionText}>Share</Text>
+                  </Pressable>
+                )}
               </View>
             </View>
           </View>
@@ -280,6 +324,33 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
     marginTop: 2,
+  },
+  vaultBannerWrap: {
+    marginHorizontal: 16,
+    marginBottom: 12,
+  },
+  vaultBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  vaultIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vaultTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  vaultSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 1,
   },
   segmentBar: {
     flexDirection: 'row',

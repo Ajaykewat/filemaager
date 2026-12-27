@@ -52,12 +52,18 @@ function resolveGoogleServicesFile(variant, expectedPackageId) {
 }
 
 const DEFAULT_EAS_PROJECT_ID = 'b615e752-02d7-4b92-9b91-3b95b599888e';
+const DEFAULT_ANDROID_VERSION_CODE = 2;
 
 module.exports = ({ config }) => {
   const current = VARIANT_CONFIG[APP_VARIANT];
   const googleServicesFile = resolveGoogleServicesFile(APP_VARIANT, current.packageId);
   const firebaseEnabled = Boolean(googleServicesFile);
   const easProjectId = process.env.EAS_PROJECT_ID || DEFAULT_EAS_PROJECT_ID;
+  const parsedVersionCode = Number(process.env.APP_VERSION_CODE);
+  const androidVersionCode =
+    Number.isInteger(parsedVersionCode) && parsedVersionCode > 0
+      ? parsedVersionCode
+      : DEFAULT_ANDROID_VERSION_CODE;
 
   const plugins = [
     // Placed first because Expo executes config plugin mods in LIFO order,
@@ -78,6 +84,14 @@ module.exports = ({ config }) => {
     'expo-sqlite',
     'expo-background-task',
     'expo-observe',
+    'expo-sensors',
+    'expo-secure-store',
+    [
+      'expo-local-authentication',
+      {
+        faceIDPermission: 'Allow SwipeVault to unlock your Private Vault with Face ID.',
+      },
+    ],
     [
       'expo-media-library',
       {
@@ -140,11 +154,13 @@ module.exports = ({ config }) => {
           'SwipeVault needs access to your photos and videos so you can swipe to keep, bookmark, organize, and clean up storage offline.',
         NSPhotoLibraryAddUsageDescription:
           'SwipeVault saves your bookmarked and organized media into albums in your Gallery.',
+        NSFaceIDUsageDescription:
+          'SwipeVault uses Face ID to protect your Private Media Vault offline.',
       },
     },
     android: {
       package: current.packageId,
-      versionCode: 1,
+      versionCode: androidVersionCode,
       ...(googleServicesFile ? { googleServicesFile } : {}),
       adaptiveIcon: {
         backgroundColor: current.adaptiveBg,

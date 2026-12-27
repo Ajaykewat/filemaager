@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SwipeVault — Privacy Policy</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: #090d16;
+        color: #e2e8f0;
+        line-height: 1.65;
+        padding: 28px 18px 64px;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid #1e293b;
+        border-radius: 20px;
+        padding: 32px 26px;
+      }
+      h1 {
+        margin-top: 0;
+        color: #f8fafc;
+        font-size: 28px;
+      }
+      h2 {
+        color: #a5b4fc;
+        font-size: 18px;
+        margin-top: 28px;
+      }
+      p,
+      li {
+        font-size: 15px;
+        color: #cbd5e1;
+      }
+      .meta {
+        font-size: 13px;
+        color: #94a3b8;
+        margin-bottom: 24px;
+      }
+      .badge {
+        display: inline-block;
+        background: rgba(16, 185, 129, 0.16);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="badge">100% Offline Media Processing</span>
+      <h1>SwipeVault Privacy Policy</h1>
+      <p class="meta">Effective Date: December 27, 2026 &bull; Package: <code>com.swipevault.filemanager</code></p>
+
+      <p>
+        SwipeVault is an offline-first mobile file manager, gallery swipe cleaner, and private
+        media vault for Android. Your photos, videos, folders, and Private Vault files stay
+        <strong>strictly on your device</strong>.
+      </p>
+
+      <h2>1. Media, Files &amp; Storage Permissions</h2>
+      <ul>
+        <li>
+          <strong>Photos &amp; Videos Access (<code>READ_MEDIA_IMAGES</code> / <code>READ_MEDIA_VIDEO</code>):</strong>
+          Used solely on-device to display your photos and videos in the Reels swipe feed,
+          bookmark/like collections, and delete items you explicitly confirm.
+        </li>
+        <li>
+          <strong>All Files Access (<code>MANAGE_EXTERNAL_STORAGE</code>):</strong>
+          Used solely on-device for the full File Manager tab (browsing folders, creating/renaming
+          folders, scanning large files, temporary junk, APKs, and empty directories).
+        </li>
+        <li>
+          <strong>Zero Cloud Media Uploads:</strong> SwipeVault never uploads your photos, videos,
+          folder contents, or Private Vault items to any server.
+        </li>
+      </ul>
+
+      <h2>2. Private Vault &amp; Biometric Security</h2>
+      <p>
+        Private Vault items are stored locally in an isolated app-private directory marked with
+        <code>.nomedia</code> and excluded from Android cloud backups (<code>allowBackup="false"</code>).
+        Vault PINs are cryptographically hashed (salted SHA-256) and stored inside Android Hardware
+        Keystore via <code>expo-secure-store</code>. Biometric verification happens exclusively on
+        your device via Android BiometricPrompt; SwipeVault never receives or stores biometric data.
+      </p>
+
+      <h2>3. Diagnostics, Performance &amp; Optional Issue Reports</h2>
+      <p>
+        To fix crashes and improve speed, SwipeVault uses Google Firebase Crashlytics, Firebase
+        Performance Monitoring, Google Analytics for Firebase, and Expo EAS Observe for anonymized
+        app-stability and startup latency metrics. No personal files or media metadata are included.
+      </p>
+      <p>
+        If you voluntarily submit an issue via <strong>Shake to Report</strong> or
+        <strong>Report an Issue</strong>, the comment you write, recent non-personal app diagnostic
+        logs, and—only if you keep the toggle enabled—a compressed screenshot of the current app
+        screen are sent to our private Firebase Firestore dropbox solely to investigate and fix the
+        bug you reported.
+      </p>
+
+      <h2>4. Data Retention &amp; Deletion</h2>
+      <ul>
+        <li>Uninstalling SwipeVault deletes all local SQLite indexes, preferences, and Private Vault files stored on your device.</li>
+        <li>You may request deletion of any voluntary bug report you submitted by contacting us with the approximate date/time of your report.</li>
+      </ul>
+
+      <h2>5. Contact Us</h2>
+      <p>
+        For privacy questions or deletion requests, email:
+        <strong>connect.techfactory@gmail.com</strong>
+      </p>
+    </main>
+  </body>
+</html>

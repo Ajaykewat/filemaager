@@ -34,6 +34,7 @@ import {
 import { scheduleCleanupReminders } from '@/services/reminderService';
 import { logAnalyticsEvent } from '@/services/firebaseService';
 import { measurePerformance } from '@/services/perfService';
+import { verifyAdminPassword } from '@/services/adminAuthService';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -57,8 +58,11 @@ interface AppState {
   settings: AppSettings;
   swipeUndoStack: SwipeHistoryEntry[];
   toastMessage: string | null;
+  adminUnlocked: boolean;
 
   initialize: () => Promise<void>;
+  unlockAdminMode: (password: string) => Promise<boolean>;
+  lockAdminMode: () => void;
   refreshStorage: () => Promise<void>;
   runJunkScan: () => Promise<JunkScanResult | null>;
   refreshAllFilesPermission: () => void;
@@ -100,6 +104,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   swipeUndoStack: [],
   toastMessage: null,
+  adminUnlocked: false,
+
+  unlockAdminMode: async (password: string) => {
+    const ok = await verifyAdminPassword(password);
+    if (ok) {
+      set({ adminUnlocked: true });
+      get().showToast('Admin Access unlocked for this session');
+    }
+    return ok;
+  },
+
+  lockAdminMode: () => {
+    set({ adminUnlocked: false });
+    get().showToast('Admin Access locked');
+  },
 
   showToast: (msg: string) => {
     if (toastTimer) clearTimeout(toastTimer);

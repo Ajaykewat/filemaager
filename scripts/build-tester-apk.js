@@ -15,7 +15,8 @@ if (fs.existsSync(appGradlePath)) {
     gradleText.includes(`applicationId '${targetPackage}'`) ||
     gradleText.includes(`applicationId "${targetPackage}"`);
   const hasPerfIfFirebase = !hasGoogleServices || gradleText.includes('firebase-perf');
-  if (hasPackage && hasPerfIfFirebase) {
+  const hasLatestVersionCode = gradleText.includes('versionCode 2');
+  if (hasPackage && hasPerfIfFirebase && hasLatestVersionCode) {
     needsPrebuild = false;
   }
 }

@@ -2,9 +2,13 @@ name: CI — Quality & Tests
 
 on:
   push:
-    branches: [main, master, develop]
+    branches: [main, master, development, develop]
   pull_request:
-    branches: [main, master, develop]
+    branches: [main, master, development, develop]
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   validate:
@@ -37,3 +41,36 @@ jobs:
         run: |
           APP_VARIANT=preview npx expo config --type public > /dev/null
           APP_VARIANT=production npx expo config --type public > /dev/null
+
+      - name: Notify on CI failure (Free GitHub Issue Email + Optional Slack/Discord/ntfy)
+        if: failure() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: |
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          TITLE="CI Failure on ${GITHUB_REF_NAME} (Run #${GITHUB_RUN_NUMBER})"
+          BODY="### CI Quality Gate Failed
+          - **Branch:** \`${GITHUB_REF_NAME}\`
+          - **Commit:** \`${GITHUB_SHA}\`
+          - **Author:** @${GITHUB_ACTOR}
+          - **Logs:** ${RUN_URL}"
+
+          gh issue create --title "${TITLE}" --body "${BODY}" || true
+
+          if [ -n "$ALERT_WEBHOOK_URL" ]; then
+            if echo "$ALERT_WEBHOOK_URL" | grep -qi "discord.com"; then
+              curl -sS -X POST -H "Content-Type: application/json" \
+                -d "{\"content\":\"🚨 **SwipeVault CI Failed** on \`${GITHUB_REF_NAME}\` (Run #${GITHUB_RUN_NUMBER}) — ${RUN_URL}\"}" \
+                "$ALERT_WEBHOOK_URL" || true
+            elif echo "$ALERT_WEBHOOK_URL" | grep -qi "hooks.slack.com"; then
+              curl -sS -X POST -H "Content-Type: application/json" \
+                -d "{\"text\":\"🚨 *SwipeVault CI Failed* on \`${GITHUB_REF_NAME}\` (Run #${GITHUB_RUN_NUMBER}) — ${RUN_URL}\"}" \
+                "$ALERT_WEBHOOK_URL" || true
+            else
+              curl -sS -X POST \
+                -H "Title: SwipeVault CI Failed (${GITHUB_REF_NAME})" \
+                -d "Run #${GITHUB_RUN_NUMBER} failed. Logs: ${RUN_URL}" \
+                "$ALERT_WEBHOOK_URL" || true
+            fi
+          fi

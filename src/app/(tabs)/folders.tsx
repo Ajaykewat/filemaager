@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
+  KeyboardAvoidingView,
   LayoutAnimation,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -24,6 +23,7 @@ import { SwipeVaultNative, type FileEntry } from 'swipevault-native';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { GlassBackdrop } from '@/components/GlassBackdrop';
+import { GlassCard } from '@/components/GlassCard';
 import { fetchDeviceAlbums } from '@/services/mediaService';
 import { formatBytes, formatRelativeDate } from '@/utils/format';
 
@@ -41,6 +41,7 @@ type SortMode = 'date' | 'name' | 'size';
 export default function FoldersScreen() {
   const theme = useTheme();
   const allFilesAccess = useAppStore((s) => s.allFilesAccess);
+  const adminUnlocked = useAppStore((s) => s.adminUnlocked);
   const reviewBin = useAppStore((s) => s.reviewBin);
   const cleanupCount = useAppStore((s) => s.cleanupHistory.length);
   const queueFileForDeletion = useAppStore((s) => s.queueFileForDeletion);
@@ -61,9 +62,12 @@ export default function FoldersScreen() {
   const [search, setSearch] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('date');
 
-  // Modals for Create Folder & Rename
+  // In-tree frosted glass overlays (compact + captured by Shake-to-Report screenshots)
   const [createVisible, setCreateVisible] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
+  const [menuTarget, setMenuTarget] = useState<FileEntry | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FileEntry | null>(null);
+  const [deletingNow, setDeletingNow] = useState(false);
   const [renameTarget, setRenameTarget] = useState<FileEntry | null>(null);
   const [renameValue, setRenameValue] = useState('');
 
@@ -171,79 +175,38 @@ export default function FoldersScreen() {
     }
   };
 
-  const handleDeleteEntryImmediately = (entry: FileEntry) => {
-    Alert.alert(
-      entry.isDirectory ? 'Delete Folder Permanently?' : 'Delete File Permanently?',
-      entry.isDirectory
-        ? `"${entry.name}" and all items inside it will be removed immediately.`
-        : `"${entry.name}" (${formatBytes(entry.size)}) will be permanently deleted.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            const previous = entries;
-            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-            setEntries((prev) => prev.filter((item) => item.path !== entry.path));
+  const confirmDeleteEntry = async () => {
+    const entry = deleteTarget;
+    if (!entry || deletingNow) return;
+    setDeletingNow(true);
+    const previous = entries;
 
-            try {
-              const res = await SwipeVaultNative.deleteFiles([entry.path]);
-              if (res.deletedCount > 0) {
-                showToast(`Deleted "${entry.name}"`);
-                refreshStorage().catch(() => {});
-                loadDirectory(currentPath, true).catch(() => {});
-              } else {
-                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                setEntries(previous);
-                showToast(`Could not delete "${entry.name}"`);
-              }
-            } catch {
-              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-              setEntries(previous);
-              showToast(`Could not delete "${entry.name}"`);
-            }
-          },
-        },
-      ]
-    );
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setEntries((prev) => prev.filter((item) => item.path !== entry.path));
+    setDeleteTarget(null);
+
+    try {
+      const res = await SwipeVaultNative.deleteFiles([entry.path]);
+      if (res.deletedCount > 0) {
+        showToast(`Deleted "${entry.name}"`);
+        refreshStorage().catch(() => {});
+        loadDirectory(currentPath, true).catch(() => {});
+      } else {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setEntries(previous);
+        showToast(`Could not delete "${entry.name}"`);
+      }
+    } catch {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setEntries(previous);
+      showToast(`Could not delete "${entry.name}"`);
+    } finally {
+      setDeletingNow(false);
+    }
   };
 
   const handleEntryMenu = (entry: FileEntry) => {
-    Alert.alert(entry.name, `${entry.isDirectory ? `${entry.itemCount} items` : formatBytes(entry.size)}`, [
-      {
-        text: 'Rename',
-        onPress: () => {
-          setRenameTarget(entry);
-          setRenameValue(entry.name);
-        },
-      },
-      ...(!entry.isDirectory
-        ? [
-            {
-              text: 'Share',
-              onPress: async () => {
-                if (await Sharing.isAvailableAsync()) {
-                  await Sharing.shareAsync(entry.uri);
-                }
-              },
-            },
-          ]
-        : []),
-      {
-        text: 'Move to Review Bin',
-        onPress: () => {
-          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-          queueFileForDeletion(entry);
-        },
-      },
-      {
-        text: entry.isDirectory ? 'Delete Folder Now' : 'Delete Now',
-        style: 'destructive' as const,
-        onPress: () => handleDeleteEntryImmediately(entry),
-      },
-      { text: 'Cancel', style: 'cancel' as const },
-    ]);
+    setMenuTarget(entry);
   };
 
   const handleCreateFolder = async () => {
@@ -522,14 +485,176 @@ export default function FoldersScreen() {
         />
       )}
 
-      {/* Create Folder Modal */}
-      <Modal visible={createVisible} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-            ]}
+      </SafeAreaView>
+
+      {/* Compact In-Tree Frosted Glass Action Sheet (captured in Shake-to-Report screenshots) */}
+      {menuTarget !== null && (
+        <View style={styles.sheetOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setMenuTarget(null)}
+          />
+          <GlassCard
+            strong
+            borderRadius={24}
+            style={styles.sheetCardWrap}
+            contentStyle={styles.sheetCard}
+          >
+            <View style={styles.sheetHeader}>
+              <View
+                style={[
+                  styles.entryIcon,
+                  { backgroundColor: `${iconForEntry(menuTarget).color}22` },
+                ]}
+              >
+                <Ionicons
+                  name={iconForEntry(menuTarget).name}
+                  size={20}
+                  color={iconForEntry(menuTarget).color}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.sheetTitle, { color: theme.text }]} numberOfLines={1}>
+                  {menuTarget.name}
+                </Text>
+                <Text style={[styles.entryMeta, { color: theme.textMuted }]}>
+                  {menuTarget.isDirectory
+                    ? `${menuTarget.itemCount} item${menuTarget.itemCount === 1 ? '' : 's'}`
+                    : formatBytes(menuTarget.size)}
+                </Text>
+              </View>
+            </View>
+
+            <View style={[styles.sheetDivider, { backgroundColor: theme.border }]} />
+
+            <Pressable
+              style={styles.sheetActionRow}
+              onPress={() => {
+                const target = menuTarget;
+                setMenuTarget(null);
+                setRenameTarget(target);
+                setRenameValue(target.name);
+              }}
+            >
+              <Ionicons name="pencil-outline" size={18} color={theme.text} />
+              <Text style={[styles.sheetActionText, { color: theme.text }]}>Rename</Text>
+            </Pressable>
+
+            {adminUnlocked && !menuTarget.isDirectory && (
+              <Pressable
+                style={styles.sheetActionRow}
+                onPress={async () => {
+                  const target = menuTarget;
+                  setMenuTarget(null);
+                  if (await Sharing.isAvailableAsync()) {
+                    await Sharing.shareAsync(target.uri);
+                  }
+                }}
+              >
+                <Ionicons name="share-outline" size={18} color={theme.text} />
+                <Text style={[styles.sheetActionText, { color: theme.text }]}>Share</Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              style={styles.sheetActionRow}
+              onPress={() => {
+                const target = menuTarget;
+                setMenuTarget(null);
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                queueFileForDeletion(target);
+              }}
+            >
+              <Ionicons name="archive-outline" size={18} color={theme.warning} />
+              <Text style={[styles.sheetActionText, { color: theme.text }]}>
+                Move to Review Bin
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={[styles.sheetActionRow, { backgroundColor: theme.dangerSoft, borderRadius: 14 }]}
+              onPress={() => {
+                const target = menuTarget;
+                setMenuTarget(null);
+                setDeleteTarget(target);
+              }}
+            >
+              <Ionicons name="trash-outline" size={18} color={theme.danger} />
+              <Text style={[styles.sheetActionText, { color: theme.danger }]}>
+                {menuTarget.isDirectory ? 'Delete Folder Now' : 'Delete Now'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={[styles.sheetCancelBtn, { backgroundColor: theme.surfaceElevated }]}
+              onPress={() => setMenuTarget(null)}
+            >
+              <Text style={[styles.modalBtnText, { color: theme.textSecondary }]}>Cancel</Text>
+            </Pressable>
+          </GlassCard>
+        </View>
+      )}
+
+      {/* Compact In-Tree Frosted Glass Delete Confirmation Popup */}
+      {deleteTarget !== null && (
+        <View style={styles.overlayBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setDeleteTarget(null)}
+          />
+          <GlassCard
+            strong
+            borderRadius={24}
+            style={styles.dialogCardWrap}
+            contentStyle={styles.dialogCard}
+          >
+            <View style={[styles.dialogIconHalo, { backgroundColor: theme.dangerSoft }]}>
+              <Ionicons name="trash" size={24} color={theme.danger} />
+            </View>
+            <Text style={[styles.dialogTitle, { color: theme.text }]}>
+              {deleteTarget.isDirectory ? 'Delete Folder?' : 'Delete File?'}
+            </Text>
+            <Text style={[styles.dialogBody, { color: theme.textSecondary }]}>
+              {deleteTarget.isDirectory
+                ? `"${deleteTarget.name}" and its contents will be permanently removed.`
+                : `"${deleteTarget.name}" (${formatBytes(deleteTarget.size)}) will be permanently deleted.`}
+            </Text>
+            <View style={styles.dialogActions}>
+              <Pressable
+                style={[styles.dialogBtn, { backgroundColor: theme.surfaceElevated }]}
+                onPress={() => setDeleteTarget(null)}
+              >
+                <Text style={[styles.modalBtnText, { color: theme.text }]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.dialogBtn, { backgroundColor: theme.danger }]}
+                onPress={confirmDeleteEntry}
+              >
+                <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>Delete</Text>
+              </Pressable>
+            </View>
+          </GlassCard>
+        </View>
+      )}
+
+      {/* Compact In-Tree Create Folder Popup */}
+      {createVisible && (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.overlayBackdrop}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              setCreateVisible(false);
+              setNewFolderName('');
+            }}
+          />
+          <GlassCard
+            strong
+            borderRadius={24}
+            style={styles.dialogCardWrap}
+            contentStyle={styles.modalCardInner}
           >
             <Text style={[styles.modalTitle, { color: theme.text }]}>New Folder</Text>
             <TextInput
@@ -564,18 +689,25 @@ export default function FoldersScreen() {
                 <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>Create</Text>
               </Pressable>
             </View>
-          </View>
-        </View>
-      </Modal>
+          </GlassCard>
+        </KeyboardAvoidingView>
+      )}
 
-      {/* Rename Modal */}
-      <Modal visible={renameTarget !== null} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-            ]}
+      {/* Compact In-Tree Rename Popup */}
+      {renameTarget !== null && (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.overlayBackdrop}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setRenameTarget(null)}
+          />
+          <GlassCard
+            strong
+            borderRadius={24}
+            style={styles.dialogCardWrap}
+            contentStyle={styles.modalCardInner}
           >
             <Text style={[styles.modalTitle, { color: theme.text }]}>Rename Item</Text>
             <TextInput
@@ -607,10 +739,9 @@ export default function FoldersScreen() {
                 <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>Save</Text>
               </Pressable>
             </View>
-          </View>
-        </View>
-      </Modal>
-      </SafeAreaView>
+          </GlassCard>
+        </KeyboardAvoidingView>
+      )}
     </View>
   );
 }
@@ -806,17 +937,111 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 19,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.62)',
+  overlayBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(2, 6, 23, 0.64)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
+    zIndex: 50,
   },
-  modalCard: {
+  sheetOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(2, 6, 23, 0.56)',
+    justifyContent: 'flex-end',
+    padding: 14,
+    zIndex: 50,
+  },
+  sheetCardWrap: {
     width: '100%',
-    borderRadius: 20,
-    borderWidth: 1,
+    maxWidth: 420,
+    alignSelf: 'center',
+  },
+  sheetCard: {
+    padding: 16,
+    gap: 8,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingBottom: 4,
+  },
+  sheetTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  sheetDivider: {
+    height: 1,
+    marginVertical: 2,
+  },
+  sheetActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  sheetActionText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  sheetCancelBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 14,
+    marginTop: 4,
+  },
+  dialogCardWrap: {
+    width: '100%',
+    maxWidth: 340,
+  },
+  dialogCard: {
+    padding: 20,
+    alignItems: 'center',
+    gap: 10,
+  },
+  dialogIconHalo: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  dialogTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  dialogBody: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  dialogActions: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+    marginTop: 6,
+  },
+  dialogBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 14,
+  },
+  modalCardInner: {
     padding: 20,
     gap: 14,
   },

@@ -13,6 +13,7 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/colors';
+import { useAppStore } from '@/store/useAppStore';
 import { GlassBackdrop } from '@/components/GlassBackdrop';
 import { GlassCard } from '@/components/GlassCard';
 import {
@@ -43,6 +44,7 @@ interface LogEntry {
 export default function CrashLabScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const adminUnlocked = useAppStore((s) => s.adminUnlocked);
 
   const firebaseConnected = isFirebaseActive() || isFirebaseConfiguredInBuild();
   const appVariant = String(Constants.expoConfig?.extra?.appVariant ?? 'development').toUpperCase();
@@ -69,7 +71,7 @@ export default function CrashLabScreen() {
   ]);
 
   useEffect(() => {
-    if (!__DEV__) {
+    if (!adminUnlocked) {
       router.replace('/');
       return;
     }
@@ -84,9 +86,9 @@ export default function CrashLabScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [adminUnlocked]);
 
-  if (!__DEV__) {
+  if (!adminUnlocked) {
     return null;
   }
 

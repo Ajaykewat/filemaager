@@ -33,12 +33,14 @@ interface SwipeMediaCardProps {
   isActive: boolean;
   autoPlayVideos: boolean;
   canUndo: boolean;
+  showShare?: boolean;
   height: number;
   onSwipeDelete: (item: SwipeMediaItem) => void;
   onSwipeKeep: (item: SwipeMediaItem) => void;
   onToggleLike: (item: SwipeMediaItem) => void;
   onToggleBookmark: (item: SwipeMediaItem) => void;
   onSaveToGallery: (item: SwipeMediaItem) => void;
+  onMoveToVault?: (item: SwipeMediaItem) => void;
   onShare: (item: SwipeMediaItem) => void;
   onUndo: () => void;
 }
@@ -49,12 +51,14 @@ export function SwipeMediaCard({
   isActive,
   autoPlayVideos,
   canUndo,
+  showShare = false,
   height,
   onSwipeDelete,
   onSwipeKeep,
   onToggleLike,
   onToggleBookmark,
   onSaveToGallery,
+  onMoveToVault,
   onShare,
   onUndo,
 }: SwipeMediaCardProps) {
@@ -278,12 +282,23 @@ export function SwipeMediaCard({
             <Text style={styles.railLabel}>{savedAlbum ? 'In Album' : 'Gallery'}</Text>
           </Pressable>
 
-          <Pressable style={styles.railBtn} onPress={() => onShare(item)}>
-            <View style={styles.railIconCircle}>
-              <Ionicons name="paper-plane-outline" size={22} color="#FFFFFF" />
-            </View>
-            <Text style={styles.railLabel}>Share</Text>
-          </Pressable>
+          {onMoveToVault && (
+            <Pressable style={styles.railBtn} onPress={() => onMoveToVault(item)}>
+              <View style={styles.railIconCircle}>
+                <Ionicons name="lock-closed-outline" size={21} color="#C4B5FD" />
+              </View>
+              <Text style={styles.railLabel}>Vault</Text>
+            </Pressable>
+          )}
+
+          {showShare && (
+            <Pressable style={styles.railBtn} onPress={() => onShare(item)}>
+              <View style={styles.railIconCircle}>
+                <Ionicons name="paper-plane-outline" size={22} color="#FFFFFF" />
+              </View>
+              <Text style={styles.railLabel}>Share</Text>
+            </Pressable>
+          )}
 
           {canUndo && (
             <Pressable style={styles.railBtn} onPress={onUndo}>

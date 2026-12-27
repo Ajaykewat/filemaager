@@ -59,6 +59,16 @@ export interface CleanupRecord {
   createdAt: number;
 }
 
+export interface VaultItem {
+  id: string;
+  originalAssetId: string | null;
+  filename: string;
+  mediaType: 'image' | 'video';
+  vaultUri: string;
+  sizeBytes: number;
+  addedAt: number;
+}
+
 export type ReminderFrequency = 'off' | 'daily' | 'every3days' | 'weekly';
 
 export interface AppSettings {
@@ -68,6 +78,8 @@ export interface AppSettings {
   lowStorageThresholdPercent: number;
   hapticsEnabled: boolean;
   autoPlayVideos: boolean;
+  shakeToReportEnabled: boolean;
+  vaultAutoLockOnBackground: boolean;
   defaultGalleryAlbum: string;
   hasCompletedOnboarding: boolean;
 }
@@ -84,6 +96,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lowStorageThresholdPercent: 85,
   hapticsEnabled: true,
   autoPlayVideos: true,
+  shakeToReportEnabled: true,
+  vaultAutoLockOnBackground: true,
   defaultGalleryAlbum: 'SwipeVault Picks',
   hasCompletedOnboarding: false,
 };

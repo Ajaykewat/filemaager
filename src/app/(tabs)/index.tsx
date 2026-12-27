@@ -32,6 +32,7 @@ import {
   fetchMediaByCategory,
 } from '@/services/mediaService';
 import { measurePerformance } from '@/services/perfService';
+import { moveMediaToPrivateVault } from '@/services/vaultService';
 import { formatBytes } from '@/utils/format';
 import type { SwipeCategory, SwipeMediaItem } from '@/types/media';
 
@@ -53,6 +54,7 @@ export default function SwipeFeedScreen() {
   const flags = useAppStore((s) => s.flags);
   const reviewBin = useAppStore((s) => s.reviewBin);
   const swipeUndoStack = useAppStore((s) => s.swipeUndoStack);
+  const adminUnlocked = useAppStore((s) => s.adminUnlocked);
   const settings = useAppStore((s) => s.settings);
 
   const queueMediaForDeletion = useAppStore((s) => s.queueMediaForDeletion);
@@ -213,6 +215,20 @@ export default function SwipeFeedScreen() {
       });
     }
   }, [undoLastSwipe]);
+
+  const handleMoveToVault = useCallback(
+    async (item: SwipeMediaItem) => {
+      if (item.isDemo) {
+        showToast('Grant gallery permission to lock real media into Private Vault');
+        return;
+      }
+      const moved = await moveMediaToPrivateVault(item, false);
+      showToast(
+        moved ? `Locked "${item.filename}" in Private Vault!` : 'Could not lock item in Vault'
+      );
+    },
+    [showToast]
+  );
 
   const handleShare = useCallback(
     async (item: SwipeMediaItem) => {
@@ -572,12 +588,14 @@ export default function SwipeFeedScreen() {
                         isActive={index === safeIndex}
                         autoPlayVideos={settings.autoPlayVideos}
                         canUndo={swipeUndoStack.length > 0}
+                        showShare={adminUnlocked}
                         height={Math.max(reelItemHeight - 4, 280)}
                         onSwipeDelete={handleSwipeDelete}
                         onSwipeKeep={handleSwipeKeep}
                         onToggleLike={toggleLike}
                         onToggleBookmark={toggleBookmark}
                         onSaveToGallery={(it) => saveToGallery(it)}
+                        onMoveToVault={handleMoveToVault}
                         onShare={handleShare}
                         onUndo={handleUndo}
                       />

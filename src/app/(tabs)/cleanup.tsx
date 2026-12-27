@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
@@ -10,6 +11,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +24,7 @@ import { SwipeVaultNative } from 'swipevault-native';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { GlassBackdrop } from '@/components/GlassBackdrop';
+import { GlassCard } from '@/components/GlassCard';
 import { buildWidgetStatusMessage } from '@/services/storageService';
 import { sendTestCleanupReminder } from '@/services/reminderService';
 import {
@@ -31,6 +34,7 @@ import {
   triggerTestCrashlyticsCrash,
 } from '@/services/firebaseService';
 import { applyOtaUpdateNow, checkForAppUpdates } from '@/services/updateService';
+import { triggerIssueReportModal } from '@/services/issueReportService';
 import { formatBytes, formatRelativeDate, formatTime } from '@/utils/format';
 import type { ReminderFrequency } from '@/types/media';
 
@@ -54,16 +58,40 @@ export default function WidgetAndRemindersScreen() {
   const updateSetting = useAppStore((s) => s.updateSetting);
   const syncWidgetNow = useAppStore((s) => s.syncWidgetNow);
   const showToast = useAppStore((s) => s.showToast);
+  const adminUnlocked = useAppStore((s) => s.adminUnlocked);
+  const unlockAdminMode = useAppStore((s) => s.unlockAdminMode);
+  const lockAdminMode = useAppStore((s) => s.lockAdminMode);
 
   const [pinnedCount, setPinnedCount] = useState<number>(() =>
     SwipeVaultNative.getPinnedWidgetCount()
   );
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [adminModalVisible, setAdminModalVisible] = useState(false);
+  const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [verifyingAdmin, setVerifyingAdmin] = useState(false);
 
   const appVariant = String(Constants.expoConfig?.extra?.appVariant ?? 'development').toUpperCase();
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
   const firebaseReady = isFirebaseActive() || isFirebaseConfiguredInBuild();
-  const showTestingTools = __DEV__;
+  const showTestingTools = adminUnlocked;
+
+  const handleUnlockAdmin = async () => {
+    if (verifyingAdmin) return;
+    setVerifyingAdmin(true);
+    setAdminError(null);
+    try {
+      const ok = await unlockAdminMode(adminPasswordInput);
+      if (ok) {
+        setAdminModalVisible(false);
+        setAdminPasswordInput('');
+      } else {
+        setAdminError('Invalid admin password');
+      }
+    } finally {
+      setVerifyingAdmin(false);
+    }
+  };
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -443,7 +471,57 @@ export default function WidgetAndRemindersScreen() {
             />
           </View>
 
+          {adminUnlocked && (
+            <>
+              <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.switchLabel, { color: theme.text }]}>
+                    Shake Phone to Report Issue
+                  </Text>
+                  <Text style={[styles.switchHint, { color: theme.textMuted }]}>
+                    Admin only: shake on any screen to capture screenshot &amp; logs
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.shakeToReportEnabled}
+                  onValueChange={(v) => updateSetting('shakeToReportEnabled', v)}
+                  trackColor={{ false: theme.surfaceMuted, true: theme.primary }}
+                />
+              </View>
+            </>
+          )}
+
           <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+          <Pressable
+            style={[
+              styles.testNotifBtn,
+              { backgroundColor: theme.primarySoft, borderColor: theme.primary },
+            ]}
+            onPress={() => router.push('/vault')}
+          >
+            <Ionicons name="shield-checkmark-outline" size={16} color={theme.primary} />
+            <Text style={[styles.testNotifText, { color: theme.primary }]}>
+              Private Vault &amp; Security Posture
+            </Text>
+          </Pressable>
+
+          {adminUnlocked && (
+            <Pressable
+              style={[
+                styles.testNotifBtn,
+                { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+              ]}
+              onPress={() => triggerIssueReportModal()}
+            >
+              <Ionicons name="bug-outline" size={16} color={theme.primary} />
+              <Text style={[styles.testNotifText, { color: theme.text }]}>
+                Report an Issue (With Screenshot &amp; Logs)
+              </Text>
+            </Pressable>
+          )}
 
           <Pressable
             style={[
@@ -504,6 +582,38 @@ export default function WidgetAndRemindersScreen() {
                 </Text>
               </>
             )}
+          </Pressable>
+
+          <Pressable
+            style={[
+              styles.testNotifBtn,
+              adminUnlocked
+                ? { backgroundColor: theme.successSoft, borderColor: theme.success }
+                : { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={() => {
+              if (adminUnlocked) {
+                lockAdminMode();
+              } else {
+                setAdminError(null);
+                setAdminPasswordInput('');
+                setAdminModalVisible(true);
+              }
+            }}
+          >
+            <Ionicons
+              name={adminUnlocked ? 'lock-open-outline' : 'key-outline'}
+              size={16}
+              color={adminUnlocked ? theme.success : theme.textMuted}
+            />
+            <Text
+              style={[
+                styles.testNotifText,
+                { color: adminUnlocked ? theme.success : theme.textSecondary },
+              ]}
+            >
+              {adminUnlocked ? 'Admin Mode Active (Tap to Lock)' : 'Admin Access'}
+            </Text>
           </Pressable>
 
           {showTestingTools && (
@@ -628,6 +738,78 @@ export default function WidgetAndRemindersScreen() {
         </View>
       </ScrollView>
       </SafeAreaView>
+
+      {/* Password-Protected Admin Access Dialog */}
+      {adminModalVisible && (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.adminOverlay}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setAdminModalVisible(false)}
+          />
+          <GlassCard
+            strong
+            borderRadius={24}
+            style={styles.adminCardWrap}
+            contentStyle={styles.adminCard}
+          >
+            <View style={[styles.adminIconHalo, { backgroundColor: theme.primarySoft }]}>
+              <Ionicons name="key" size={24} color={theme.primary} />
+            </View>
+            <Text style={[styles.adminTitle, { color: theme.text }]}>Admin Access</Text>
+            <Text style={[styles.adminSub, { color: theme.textSecondary }]}>
+              Enter the admin password to unlock issue reporting, sharing, and diagnostics.
+            </Text>
+            <TextInput
+              value={adminPasswordInput}
+              onChangeText={(val) => {
+                setAdminPasswordInput(val);
+                setAdminError(null);
+              }}
+              placeholder="Admin password"
+              placeholderTextColor={theme.textMuted}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              style={[
+                styles.adminInput,
+                {
+                  color: theme.text,
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: adminError ? theme.danger : theme.border,
+                },
+              ]}
+              onSubmitEditing={handleUnlockAdmin}
+            />
+            {adminError && (
+              <Text style={[styles.adminError, { color: theme.danger }]}>{adminError}</Text>
+            )}
+            <View style={styles.adminActions}>
+              <Pressable
+                style={[styles.adminBtn, { backgroundColor: theme.surfaceElevated }]}
+                onPress={() => setAdminModalVisible(false)}
+              >
+                <Text style={[styles.testNotifText, { color: theme.text }]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.adminBtn,
+                  { backgroundColor: theme.primary, opacity: verifyingAdmin ? 0.6 : 1 },
+                ]}
+                disabled={verifyingAdmin}
+                onPress={handleUnlockAdmin}
+              >
+                <Text style={[styles.testNotifText, { color: '#FFFFFF' }]}>
+                  {verifyingAdmin ? 'Checking...' : 'Unlock'}
+                </Text>
+              </Pressable>
+            </View>
+          </GlassCard>
+        </KeyboardAvoidingView>
+      )}
     </View>
   );
 }
@@ -905,5 +1087,68 @@ const styles = StyleSheet.create({
   historyBytes: {
     fontSize: 13,
     fontWeight: '800',
+  },
+  adminOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(2, 6, 23, 0.68)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    zIndex: 60,
+  },
+  adminCardWrap: {
+    width: '100%',
+    maxWidth: 340,
+  },
+  adminCard: {
+    padding: 20,
+    alignItems: 'center',
+    gap: 10,
+  },
+  adminIconHalo: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adminTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  adminSub: {
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
+  adminInput: {
+    width: '100%',
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 15,
+    marginTop: 4,
+  },
+  adminError: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  adminActions: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+    marginTop: 6,
+  },
+  adminBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 14,
   },
 });

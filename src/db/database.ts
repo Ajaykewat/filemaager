@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   MediaFlags,
   ReviewBinItem,
+  VaultItem,
 } from '@/types/media';
 
 let dbInstance: SQLite.SQLiteDatabase | null = null;
@@ -14,6 +15,7 @@ let dbInstance: SQLite.SQLiteDatabase | null = null;
 const webFlags = new Map<string, MediaFlags>();
 const webBin = new Map<string, ReviewBinItem>();
 const webHistory: CleanupRecord[] = [];
+const webVault = new Map<string, VaultItem>();
 let webSettings: AppSettings = { ...DEFAULT_SETTINGS };
 
 async function getDb(): Promise<SQLite.SQLiteDatabase | null> {
@@ -57,6 +59,15 @@ async function getDb(): Promise<SQLite.SQLiteDatabase | null> {
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS vault_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      original_asset_id TEXT,
+      filename TEXT NOT NULL,
+      media_type TEXT NOT NULL,
+      vault_uri TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      added_at INTEGER NOT NULL
     );
   `);
   return dbInstance;
@@ -323,4 +334,58 @@ export async function saveSetting<K extends keyof AppSettings>(
     key,
     JSON.stringify(value)
   );
+}
+
+export async function loadVaultItems(): Promise<VaultItem[]> {
+  const db = await getDb();
+  if (!db) {
+    return Array.from(webVault.values()).sort((a, b) => b.addedAt - a.addedAt);
+  }
+  const rows = await db.getAllAsync<{
+    id: string;
+    original_asset_id: string | null;
+    filename: string;
+    media_type: 'image' | 'video';
+    vault_uri: string;
+    size_bytes: number;
+    added_at: number;
+  }>('SELECT * FROM vault_items ORDER BY added_at DESC');
+
+  return rows.map((row) => ({
+    id: row.id,
+    originalAssetId: row.original_asset_id,
+    filename: row.filename,
+    mediaType: row.media_type,
+    vaultUri: row.vault_uri,
+    sizeBytes: row.size_bytes,
+    addedAt: row.added_at,
+  }));
+}
+
+export async function insertVaultItem(item: VaultItem): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    webVault.set(item.id, item);
+    return;
+  }
+  await db.runAsync(
+    `INSERT OR REPLACE INTO vault_items (id, original_asset_id, filename, media_type, vault_uri, size_bytes, added_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    item.id,
+    item.originalAssetId,
+    item.filename,
+    item.mediaType,
+    item.vaultUri,
+    item.sizeBytes,
+    item.addedAt
+  );
+}
+
+export async function deleteVaultItemRecord(id: string): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    webVault.delete(id);
+    return;
+  }
+  await db.runAsync('DELETE FROM vault_items WHERE id = ?', id);
 }
