@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  LayoutAnimation,
   Modal,
   Platform,
   Pressable,
@@ -10,8 +11,10 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { File } from 'expo-file-system';
@@ -38,8 +41,17 @@ type SortMode = 'date' | 'name' | 'size';
 export default function FoldersScreen() {
   const theme = useTheme();
   const allFilesAccess = useAppStore((s) => s.allFilesAccess);
+  const reviewBin = useAppStore((s) => s.reviewBin);
+  const cleanupCount = useAppStore((s) => s.cleanupHistory.length);
   const queueFileForDeletion = useAppStore((s) => s.queueFileForDeletion);
+  const refreshStorage = useAppStore((s) => s.refreshStorage);
   const showToast = useAppStore((s) => s.showToast);
+
+  useEffect(() => {
+    if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+      UIManager.setLayoutAnimationEnabledExperimental(true);
+    }
+  }, []);
 
   const rootPath = useMemo(() => SwipeVaultNative.getRootStoragePath(), []);
   const [currentPath, setCurrentPath] = useState(rootPath);
@@ -55,15 +67,18 @@ export default function FoldersScreen() {
   const [renameTarget, setRenameTarget] = useState<FileEntry | null>(null);
   const [renameValue, setRenameValue] = useState('');
 
-  const loadDirectory = useCallback(async (dirPath: string) => {
-    setLoading(true);
+  const loadDirectory = useCallback(async (dirPath: string, silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const list = await SwipeVaultNative.listDirectory(dirPath);
+      if (silent) {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      }
       setEntries(list);
     } catch {
-      setEntries([]);
+      if (!silent) setEntries([]);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -84,13 +99,40 @@ export default function FoldersScreen() {
     return () => {
       active = false;
     };
-  }, [allFilesAccess, currentPath]);
+  }, [allFilesAccess, currentPath, cleanupCount]);
+
+  // Smoothly reflect deletions made in Review Bin or Storage when returning to Folders tab
+  useFocusEffect(
+    useCallback(() => {
+      if (!allFilesAccess && Platform.OS === 'android') return;
+      let active = true;
+      SwipeVaultNative.listDirectory(currentPath)
+        .then((list) => {
+          if (!active) return;
+          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+          setEntries(list);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }, [allFilesAccess, currentPath])
+  );
+
+  const queuedPathSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of reviewBin) {
+      if (item.filePath) set.add(item.filePath);
+    }
+    return set;
+  }, [reviewBin]);
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const visible = entries.filter((item) => !queuedPathSet.has(item.path));
     const list = q
-      ? entries.filter((item) => item.name.toLowerCase().includes(q))
-      : entries;
+      ? visible.filter((item) => item.name.toLowerCase().includes(q))
+      : visible;
 
     return [...list].sort((a, b) => {
       if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
@@ -98,7 +140,7 @@ export default function FoldersScreen() {
       if (sortMode === 'size') return b.size - a.size;
       return b.modifiedAt - a.modifiedAt;
     });
-  }, [entries, search, sortMode]);
+  }, [entries, queuedPathSet, search, sortMode]);
 
   const canGoUp = currentPath !== rootPath && currentPath.startsWith(rootPath);
 
@@ -129,6 +171,44 @@ export default function FoldersScreen() {
     }
   };
 
+  const handleDeleteEntryImmediately = (entry: FileEntry) => {
+    Alert.alert(
+      entry.isDirectory ? 'Delete Folder Permanently?' : 'Delete File Permanently?',
+      entry.isDirectory
+        ? `"${entry.name}" and all items inside it will be removed immediately.`
+        : `"${entry.name}" (${formatBytes(entry.size)}) will be permanently deleted.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            const previous = entries;
+            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+            setEntries((prev) => prev.filter((item) => item.path !== entry.path));
+
+            try {
+              const res = await SwipeVaultNative.deleteFiles([entry.path]);
+              if (res.deletedCount > 0) {
+                showToast(`Deleted "${entry.name}"`);
+                refreshStorage().catch(() => {});
+                loadDirectory(currentPath, true).catch(() => {});
+              } else {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                setEntries(previous);
+                showToast(`Could not delete "${entry.name}"`);
+              }
+            } catch {
+              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+              setEntries(previous);
+              showToast(`Could not delete "${entry.name}"`);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleEntryMenu = (entry: FileEntry) => {
     Alert.alert(entry.name, `${entry.isDirectory ? `${entry.itemCount} items` : formatBytes(entry.size)}`, [
       {
@@ -151,11 +231,16 @@ export default function FoldersScreen() {
           ]
         : []),
       {
-        text: 'Queue to Review Bin',
-        style: 'destructive' as const,
+        text: 'Move to Review Bin',
         onPress: () => {
+          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
           queueFileForDeletion(entry);
         },
+      },
+      {
+        text: entry.isDirectory ? 'Delete Folder Now' : 'Delete Now',
+        style: 'destructive' as const,
+        onPress: () => handleDeleteEntryImmediately(entry),
       },
       { text: 'Cancel', style: 'cancel' as const },
     ]);
@@ -169,7 +254,7 @@ export default function FoldersScreen() {
       showToast(`Created folder "${trimmed}"`);
       setCreateVisible(false);
       setNewFolderName('');
-      await loadDirectory(currentPath);
+      await loadDirectory(currentPath, true);
     } else {
       showToast('Could not create folder (may already exist)');
     }
@@ -186,7 +271,7 @@ export default function FoldersScreen() {
     if (nextPath) {
       showToast(`Renamed to "${trimmed}"`);
       setRenameTarget(null);
-      await loadDirectory(currentPath);
+      await loadDirectory(currentPath, true);
     } else {
       showToast('Rename failed');
     }

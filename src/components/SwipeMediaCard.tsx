@@ -89,8 +89,8 @@ export function SwipeMediaCard({
   };
 
   const panGesture = Gesture.Pan()
-    .activeOffsetX([-22, 22])
-    .failOffsetY([-14, 14])
+    .activeOffsetX([-24, 24])
+    .failOffsetY([-8, 8])
     .onUpdate((event) => {
       translateX.value = event.translationX;
     })
@@ -306,7 +306,7 @@ export function SwipeMediaCard({
               {formatRelativeDate(item.creationTime)}
             </Text>
             <Text style={styles.gestureHint} numberOfLines={1}>
-              ↑ Scroll for next • ← Swipe Delete • Swipe Keep →
+              ↑↓ Scroll Reels • ← Swipe Delete • Swipe Keep →
             </Text>
           </View>
 

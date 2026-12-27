@@ -69,6 +69,10 @@ export default function CrashLabScreen() {
   ]);
 
   useEffect(() => {
+    if (!__DEV__) {
+      router.replace('/');
+      return;
+    }
     let active = true;
     getCrashlyticsDiagnostics()
       .then((diag) => {
@@ -81,6 +85,10 @@ export default function CrashLabScreen() {
       active = false;
     };
   }, []);
+
+  if (!__DEV__) {
+    return null;
+  }
 
   const appendLog = (text: string, kind: LogEntry['kind'] = 'info') => {
     setLogs((prev) => [

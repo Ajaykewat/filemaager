@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Constants from 'expo-constants';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SwipeVaultNative } from 'swipevault-native';
 import { useTheme } from '@/theme/colors';
@@ -63,6 +63,7 @@ export default function WidgetAndRemindersScreen() {
   const appVariant = String(Constants.expoConfig?.extra?.appVariant ?? 'development').toUpperCase();
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
   const firebaseReady = isFirebaseActive() || isFirebaseConfiguredInBuild();
+  const showTestingTools = __DEV__;
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -72,6 +73,12 @@ export default function WidgetAndRemindersScreen() {
     });
     return () => sub.remove();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      setPinnedCount(SwipeVaultNative.getPinnedWidgetCount());
+    }, [])
+  );
 
   const usedPercent = Math.round(storageStats?.usedPercent ?? 0);
   const junkBytes = junkScan?.totalReclaimableBytes ?? 0;
@@ -89,6 +96,19 @@ export default function WidgetAndRemindersScreen() {
       showToast('Android Home-Screen Widget is available on Android devices');
       return;
     }
+
+    const currentPinned = SwipeVaultNative.getPinnedWidgetCount();
+    setPinnedCount(currentPinned);
+    if (currentPinned > 0) {
+      await syncWidgetNow();
+      Alert.alert(
+        'Widget Already Added',
+        `SwipeVault Storage & Cleaner is already on your Home Screen (${currentPinned} active widget${currentPinned > 1 ? 's' : ''}). We just refreshed it with your latest storage stats!`,
+        [{ text: 'Got It' }]
+      );
+      return;
+    }
+
     await syncWidgetNow();
     const accepted = await SwipeVaultNative.requestPinWidget();
     if (accepted) {
@@ -96,6 +116,9 @@ export default function WidgetAndRemindersScreen() {
       setTimeout(() => {
         setPinnedCount(SwipeVaultNative.getPinnedWidgetCount());
       }, 1500);
+      setTimeout(() => {
+        setPinnedCount(SwipeVaultNative.getPinnedWidgetCount());
+      }, 3500);
     } else {
       Alert.alert(
         'Add Widget Manually',
@@ -244,11 +267,33 @@ export default function WidgetAndRemindersScreen() {
 
           <View style={styles.widgetCtaRow}>
             <Pressable
-              style={[styles.primaryCta, { backgroundColor: theme.primary }]}
+              style={[
+                styles.primaryCta,
+                pinnedCount > 0
+                  ? {
+                      backgroundColor: theme.successSoft,
+                      borderWidth: 1,
+                      borderColor: theme.success,
+                    }
+                  : { backgroundColor: theme.primary },
+              ]}
               onPress={handlePinWidget}
             >
-              <Ionicons name="add-circle" size={18} color="#FFFFFF" />
-              <Text style={styles.primaryCtaText}>Pin Widget to Home Screen</Text>
+              <Ionicons
+                name={pinnedCount > 0 ? 'checkmark-circle' : 'add-circle'}
+                size={18}
+                color={pinnedCount > 0 ? theme.success : '#FFFFFF'}
+              />
+              <Text
+                style={[
+                  styles.primaryCtaText,
+                  pinnedCount > 0 ? { color: theme.success } : null,
+                ]}
+              >
+                {pinnedCount > 0
+                  ? 'Widget Already on Home Screen'
+                  : 'Pin Widget to Home Screen'}
+              </Text>
             </Pressable>
 
             <Pressable
@@ -414,7 +459,7 @@ export default function WidgetAndRemindersScreen() {
           </Pressable>
         </View>
 
-        {/* Production Build, OTA Updates & Free Firebase Status */}
+        {/* App Version & Updates (Testing & Cloud Lab tools are strictly stripped from release builds) */}
         <View
           style={[
             styles.card,
@@ -422,16 +467,21 @@ export default function WidgetAndRemindersScreen() {
           ]}
         >
           <View style={styles.cardHeaderRow}>
-            <View style={[styles.cardIcon, { backgroundColor: theme.successSoft }]}>
-              <Ionicons name="cloud-done-outline" size={20} color={theme.success} />
+            <View style={[styles.cardIcon, { backgroundColor: theme.primarySoft }]}>
+              <Ionicons
+                name={showTestingTools ? 'cloud-done-outline' : 'sparkles-outline'}
+                size={20}
+                color={theme.primary}
+              />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.cardTitle, { color: theme.text }]}>
-                Build & Free Cloud Services
+                {showTestingTools ? 'Developer Build & Cloud Testing' : 'App Updates'}
               </Text>
               <Text style={[styles.cardSub, { color: theme.textMuted }]}>
-                v{appVersion} • {appVariant} • Firebase{' '}
-                {firebaseReady ? 'Connected' : 'Ready (add google-services.json)'}
+                {showTestingTools
+                  ? `v${appVersion} • ${appVariant} • Firebase ${firebaseReady ? 'Connected' : 'Ready'}`
+                  : `SwipeVault v${appVersion}`}
               </Text>
             </View>
           </View>
@@ -450,83 +500,87 @@ export default function WidgetAndRemindersScreen() {
               <>
                 <Ionicons name="download-outline" size={16} color={theme.primary} />
                 <Text style={[styles.testNotifText, { color: theme.text }]}>
-                  Check for OTA & Play Store Updates
+                  Check for App Updates
                 </Text>
               </>
             )}
           </Pressable>
 
-          <Pressable
-            style={[
-              styles.testNotifBtn,
-              { backgroundColor: theme.dangerSoft, borderColor: theme.danger },
-            ]}
-            onPress={() => router.push('/crash-lab')}
-          >
-            <Ionicons name="speedometer-outline" size={16} color={theme.danger} />
-            <Text style={[styles.testNotifText, { color: theme.danger }]}>
-              Open Performance, Tester & Crash Lab
-            </Text>
-          </Pressable>
-
-          {firebaseReady && appVariant !== 'PRODUCTION' && (
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+          {showTestingTools && (
+            <>
               <Pressable
                 style={[
                   styles.testNotifBtn,
-                  {
-                    flex: 1,
-                    backgroundColor: theme.surfaceElevated,
-                    borderColor: theme.border,
-                  },
+                  { backgroundColor: theme.dangerSoft, borderColor: theme.danger },
                 ]}
-                onPress={async () => {
-                  const ok = await sendTestFirebaseEvent();
-                  showToast(
-                    ok
-                      ? 'Sent Analytics ping & non-fatal log to Firebase!'
-                      : 'Firebase not initialized on this runtime'
-                  );
-                }}
+                onPress={() => router.push('/crash-lab')}
               >
-                <Ionicons name="analytics-outline" size={15} color={theme.success} />
-                <Text style={[styles.testNotifText, { color: theme.text, fontSize: 12 }]}>
-                  Ping Analytics
+                <Ionicons name="speedometer-outline" size={16} color={theme.danger} />
+                <Text style={[styles.testNotifText, { color: theme.danger }]}>
+                  Open Performance, Tester & Crash Lab
                 </Text>
               </Pressable>
 
-              <Pressable
-                style={[
-                  styles.testNotifBtn,
-                  {
-                    flex: 1,
-                    backgroundColor: theme.dangerSoft,
-                    borderColor: theme.danger,
-                  },
-                ]}
-                onPress={() => {
-                  Alert.alert(
-                    'Trigger Test Crash?',
-                    'This intentionally crashes SwipeVault Beta once so you can verify the crash report in Firebase Crashlytics (reopen the app afterward to upload it).',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
+              {firebaseReady && (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable
+                    style={[
+                      styles.testNotifBtn,
                       {
-                        text: 'Crash Now',
-                        style: 'destructive',
-                        onPress: () => {
-                          triggerTestCrashlyticsCrash().catch(() => {});
-                        },
+                        flex: 1,
+                        backgroundColor: theme.surfaceElevated,
+                        borderColor: theme.border,
                       },
-                    ]
-                  );
-                }}
-              >
-                <Ionicons name="bug-outline" size={15} color={theme.danger} />
-                <Text style={[styles.testNotifText, { color: theme.danger, fontSize: 12 }]}>
-                  Test Crash
-                </Text>
-              </Pressable>
-            </View>
+                    ]}
+                    onPress={async () => {
+                      const ok = await sendTestFirebaseEvent();
+                      showToast(
+                        ok
+                          ? 'Sent Analytics ping & non-fatal log to Firebase!'
+                          : 'Firebase not initialized on this runtime'
+                      );
+                    }}
+                  >
+                    <Ionicons name="analytics-outline" size={15} color={theme.success} />
+                    <Text style={[styles.testNotifText, { color: theme.text, fontSize: 12 }]}>
+                      Ping Analytics
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={[
+                      styles.testNotifBtn,
+                      {
+                        flex: 1,
+                        backgroundColor: theme.dangerSoft,
+                        borderColor: theme.danger,
+                      },
+                    ]}
+                    onPress={() => {
+                      Alert.alert(
+                        'Trigger Test Crash?',
+                        'This intentionally crashes the app once so you can verify the crash report in Firebase Crashlytics.',
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Crash Now',
+                            style: 'destructive',
+                            onPress: () => {
+                              triggerTestCrashlyticsCrash().catch(() => {});
+                            },
+                          },
+                        ]
+                      );
+                    }}
+                  >
+                    <Ionicons name="bug-outline" size={15} color={theme.danger} />
+                    <Text style={[styles.testNotifText, { color: theme.danger, fontSize: 12 }]}>
+                      Test Crash
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+            </>
           )}
         </View>
 

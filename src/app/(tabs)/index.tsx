@@ -172,9 +172,8 @@ export default function SwipeFeedScreen() {
   const safeIndex =
     visibleItems.length > 0 ? Math.min(activeIndex, visibleItems.length - 1) : 0;
 
-  const reelItemHeight = Math.max(
-    showRibbon ? stageHeight - RIBBON_RESERVED_HEIGHT : stageHeight,
-    300
+  const reelItemHeight = Math.floor(
+    Math.max(showRibbon ? stageHeight - RIBBON_RESERVED_HEIGHT : stageHeight, 300)
   );
 
   const handleGrantPermission = async () => {
@@ -244,12 +243,15 @@ export default function SwipeFeedScreen() {
     (index: number) => {
       setActiveIndex(index);
       try {
-        reelsListRef.current?.scrollToIndex({ index, animated: true });
+        reelsListRef.current?.scrollToOffset({
+          offset: index * reelItemHeight,
+          animated: true,
+        });
       } catch {
         // ignore if list hasn't measured yet
       }
     },
-    []
+    [reelItemHeight]
   );
 
   const onViewableItemsChanged = useCallback(
@@ -541,17 +543,25 @@ export default function SwipeFeedScreen() {
                   data={visibleItems}
                   keyExtractor={(item) => item.id}
                   pagingEnabled
+                  bounces={false}
+                  overScrollMode="never"
                   decelerationRate="fast"
                   showsVerticalScrollIndicator={false}
-                  snapToInterval={reelItemHeight}
-                  snapToAlignment="start"
-                  disableIntervalMomentum
+                  nestedScrollEnabled
+                  windowSize={5}
+                  initialNumToRender={3}
+                  maxToRenderPerBatch={3}
                   getItemLayout={(_, index) => ({
                     length: reelItemHeight,
                     offset: reelItemHeight * index,
                     index,
                   })}
-                  onScrollToIndexFailed={() => {}}
+                  onScrollToIndexFailed={({ index }) => {
+                    reelsListRef.current?.scrollToOffset({
+                      offset: index * reelItemHeight,
+                      animated: false,
+                    });
+                  }}
                   onViewableItemsChanged={onViewableItemsChanged}
                   viewabilityConfig={VIEWABILITY_CONFIG}
                   renderItem={({ item, index }) => (
