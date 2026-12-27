@@ -19,6 +19,10 @@ export interface MediaFeedPage {
 }
 
 const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHED_TABS = 4;
+const MAX_CACHED_ITEMS_PER_TAB = 120;
+const HYDRATE_CHUNK_SIZE = 8;
+
 const feedPageCache = new Map<string, MediaFeedPage>();
 let cachedAlbums: AlbumMetadata[] | null = null;
 const albumHandleCache = new Map<string, Album>();
@@ -30,6 +34,9 @@ export function getCachedMediaFeed(key: string): MediaFeedPage | null {
     feedPageCache.delete(key);
     return null;
   }
+  // Refresh LRU order
+  feedPageCache.delete(key);
+  feedPageCache.set(key, entry);
   return entry;
 }
 
@@ -39,12 +46,22 @@ export function setCachedMediaFeed(
   hasMore: boolean,
   nextOffset: number
 ): void {
+  if (feedPageCache.has(key)) {
+    feedPageCache.delete(key);
+  }
+  const boundedItems = items.slice(0, MAX_CACHED_ITEMS_PER_TAB);
   feedPageCache.set(key, {
-    items,
-    hasMore,
-    nextOffset,
+    items: boundedItems,
+    hasMore: hasMore || items.length > MAX_CACHED_ITEMS_PER_TAB,
+    nextOffset: Math.min(nextOffset, boundedItems.length),
     cachedAt: Date.now(),
   });
+  // Evict least-recently-used tab caches to keep RAM flat on huge libraries
+  while (feedPageCache.size > MAX_CACHED_TABS) {
+    const oldestKey = feedPageCache.keys().next().value;
+    if (oldestKey) feedPageCache.delete(oldestKey);
+    else break;
+  }
 }
 
 export function invalidateMediaCache(key?: string): void {
@@ -134,34 +151,42 @@ async function hydrateAssetsFast(
   assets: Asset[],
   albumName?: string
 ): Promise<SwipeMediaItem[]> {
-  const hydrated = await Promise.all(
-    assets.map(async (asset): Promise<SwipeMediaItem | null> => {
-      try {
-        const info = await asset.getInfo();
-        const kind: 'image' | 'video' =
-          info.mediaType === MediaType.VIDEO ? 'video' : 'image';
-        const duration = info.duration ?? 0;
-        const sizeBytes = estimateAssetSize(info.width, info.height, kind, duration);
-        return {
-          id: info.id,
-          uri: info.uri,
-          filename: info.filename || 'Media Item',
-          mediaType: kind,
-          width: info.width || 1080,
-          height: info.height || 1920,
-          duration,
-          creationTime: info.creationTime ?? Date.now(),
-          modificationTime: info.modificationTime ?? Date.now(),
-          sizeBytes,
-          ...(albumName ? { albumName } : {}),
-          isSystemFavorite: Boolean(info.isFavorite),
-        };
-      } catch {
-        return null;
-      }
-    })
-  );
-  return hydrated.filter((item): item is SwipeMediaItem => item !== null);
+  const results: SwipeMediaItem[] = [];
+  // Hydrate in small chunks of 8 to avoid Android MediaStore CursorWindow exhaustion on huge libraries
+  for (let i = 0; i < assets.length; i += HYDRATE_CHUNK_SIZE) {
+    const chunk = assets.slice(i, i + HYDRATE_CHUNK_SIZE);
+    const hydrated = await Promise.all(
+      chunk.map(async (asset): Promise<SwipeMediaItem | null> => {
+        try {
+          const info = await asset.getInfo();
+          const kind: 'image' | 'video' =
+            info.mediaType === MediaType.VIDEO ? 'video' : 'image';
+          const duration = info.duration ?? 0;
+          const sizeBytes = estimateAssetSize(info.width, info.height, kind, duration);
+          return {
+            id: info.id,
+            uri: info.uri,
+            filename: info.filename || 'Media Item',
+            mediaType: kind,
+            width: info.width || 1080,
+            height: info.height || 1920,
+            duration,
+            creationTime: info.creationTime ?? Date.now(),
+            modificationTime: info.modificationTime ?? Date.now(),
+            sizeBytes,
+            ...(albumName ? { albumName } : {}),
+            isSystemFavorite: Boolean(info.isFavorite),
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const item of hydrated) {
+      if (item !== null) results.push(item);
+    }
+  }
+  return results;
 }
 
 async function getCachedAlbumHandle(title: string): Promise<Album | null> {

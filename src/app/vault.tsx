@@ -563,8 +563,12 @@ export default function PrivateVaultScreen() {
                 >
                   <Image
                     source={{ uri: item.vaultUri }}
+                    recyclingKey={item.id}
                     style={StyleSheet.absoluteFill}
                     contentFit="cover"
+                    allowDownscaling
+                    decodeFormat="rgb"
+                    cachePolicy="disk"
                   />
                   {item.mediaType === 'video' && (
                     <View style={styles.videoTag}>
@@ -634,6 +638,9 @@ export default function PrivateVaultScreen() {
               data={galleryItems}
               keyExtractor={(it) => it.id}
               numColumns={3}
+              windowSize={5}
+              initialNumToRender={15}
+              maxToRenderPerBatch={15}
               contentContainerStyle={styles.pickerGrid}
               columnWrapperStyle={styles.gridRow}
               renderItem={({ item }) => {
@@ -648,8 +655,12 @@ export default function PrivateVaultScreen() {
                   >
                     <Image
                       source={{ uri: item.uri }}
+                      recyclingKey={item.id}
                       style={StyleSheet.absoluteFill}
                       contentFit="cover"
+                      allowDownscaling
+                      decodeFormat="rgb"
+                      cachePolicy="disk"
                     />
                     {item.mediaType === 'video' && (
                       <View style={styles.videoTag}>
@@ -715,8 +726,12 @@ export default function PrivateVaultScreen() {
           >
             <Image
               source={{ uri: selected.vaultUri }}
+              recyclingKey={selected.id}
               style={styles.previewImage}
               contentFit="contain"
+              allowDownscaling
+              decodeFormat="rgb"
+              cachePolicy="disk"
             />
             <Text style={[styles.previewName, { color: theme.text }]} numberOfLines={1}>
               {selected.filename}

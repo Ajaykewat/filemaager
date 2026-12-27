@@ -45,7 +45,7 @@ interface SwipeMediaCardProps {
   onUndo: () => void;
 }
 
-export function SwipeMediaCard({
+export const SwipeMediaCard = React.memo(function SwipeMediaCard({
   item,
   flags,
   isActive,
@@ -192,8 +192,8 @@ export function SwipeMediaCard({
   return (
     <GestureDetector gesture={composedGesture}>
       <Animated.View style={[styles.card, { height }, cardAnimatedStyle]}>
-        {/* Media Canvas */}
-        {item.mediaType === 'video' ? (
+        {/* Media Canvas — mount at most ONE native ExoPlayer (active card only) & downsample photos for constant RAM */}
+        {item.mediaType === 'video' && isActive ? (
           <MediaVideoPlayer
             uri={item.uri}
             duration={item.duration}
@@ -201,13 +201,23 @@ export function SwipeMediaCard({
             autoPlay={autoPlayVideos}
           />
         ) : (
-          <Image
-            source={{ uri: item.uri }}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            transition={150}
-            cachePolicy="memory-disk"
-          />
+          <View style={StyleSheet.absoluteFill}>
+            <Image
+              source={{ uri: item.uri }}
+              recyclingKey={item.id}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              transition={120}
+              allowDownscaling
+              decodeFormat="rgb"
+              cachePolicy="disk"
+            />
+            {item.mediaType === 'video' && (
+              <View style={styles.inactiveVideoBadge} pointerEvents="none">
+                <Ionicons name="play" size={32} color="#FFFFFF" />
+              </View>
+            )}
+          </View>
         )}
 
         {/* Top & Bottom Scrim Gradients for Instagram/Reels Legibility */}
@@ -346,7 +356,7 @@ export function SwipeMediaCard({
       </Animated.View>
     </GestureDetector>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {
@@ -359,6 +369,19 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.28,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
+  },
+  inactiveVideoBadge: {
+    position: 'absolute',
+    top: '44%',
+    alignSelf: 'center',
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   stamp: {
     position: 'absolute',

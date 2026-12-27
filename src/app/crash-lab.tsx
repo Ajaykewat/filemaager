@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -45,6 +44,7 @@ export default function CrashLabScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const adminUnlocked = useAppStore((s) => s.adminUnlocked);
+  const showDialog = useAppStore((s) => s.showDialog);
 
   const firebaseConnected = isFirebaseActive() || isFirebaseConfiguredInBuild();
   const appVariant = String(Constants.expoConfig?.extra?.appVariant ?? 'development').toUpperCase();
@@ -105,10 +105,13 @@ export default function CrashLabScreen() {
   };
 
   const handleNativeFatalCrash = () => {
-    Alert.alert(
-      'Force Native Fatal Crash?',
-      'SwipeVault will intentionally crash immediately so Firebase Crashlytics captures a real fatal stack trace. Reopen the app right after to upload the report to Firebase Console.',
-      [
+    showDialog({
+      title: 'Force Native Fatal Crash?',
+      message:
+        'SwipeVault will intentionally crash immediately so Firebase Crashlytics captures a real fatal stack trace. Reopen the app right after to upload the report to Firebase Console.',
+      icon: 'flame',
+      tone: 'danger',
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Crash App Now',
@@ -121,15 +124,18 @@ export default function CrashLabScreen() {
             }
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   const handleJsUnhandledError = () => {
-    Alert.alert(
-      'Force Unhandled JS Exception?',
-      'Throws an unhandled JavaScript Error to test React Native JS crash capturing in Crashlytics.',
-      [
+    showDialog({
+      title: 'Force Unhandled JS Exception?',
+      message:
+        'Throws an unhandled JavaScript Error to test React Native JS crash capturing in Crashlytics.',
+      icon: 'warning',
+      tone: 'danger',
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Throw JS Error',
@@ -141,8 +147,8 @@ export default function CrashLabScreen() {
             }, 150);
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   const handleNonFatalReport = async () => {

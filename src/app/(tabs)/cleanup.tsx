@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   KeyboardAvoidingView,
   Linking,
@@ -64,6 +63,7 @@ export default function WidgetAndRemindersScreen() {
   const updateSetting = useAppStore((s) => s.updateSetting);
   const syncWidgetNow = useAppStore((s) => s.syncWidgetNow);
   const showToast = useAppStore((s) => s.showToast);
+  const showDialog = useAppStore((s) => s.showDialog);
   const adminUnlocked = useAppStore((s) => s.adminUnlocked);
   const unlockAdminMode = useAppStore((s) => s.unlockAdminMode);
   const lockAdminMode = useAppStore((s) => s.lockAdminMode);
@@ -135,11 +135,13 @@ export default function WidgetAndRemindersScreen() {
     setPinnedCount(currentPinned);
     if (currentPinned > 0) {
       await syncWidgetNow();
-      Alert.alert(
-        'Widget Already Added',
-        `SwipeVault Storage & Cleaner is already on your Home Screen (${currentPinned} active widget${currentPinned > 1 ? 's' : ''}). We just refreshed it with your latest storage stats!`,
-        [{ text: 'Got It' }]
-      );
+      showDialog({
+        title: 'Widget Already Added',
+        message: `SwipeVault Storage & Cleaner is already on your Home Screen (${currentPinned} active widget${currentPinned > 1 ? 's' : ''}). We just refreshed it with your latest storage stats!`,
+        icon: 'checkmark-circle',
+        tone: 'success',
+        buttons: [{ text: 'Got It' }],
+      });
       return;
     }
 
@@ -154,10 +156,14 @@ export default function WidgetAndRemindersScreen() {
         setPinnedCount(SwipeVaultNative.getPinnedWidgetCount());
       }, 3500);
     } else {
-      Alert.alert(
-        'Add Widget Manually',
-        'Your launcher blocked automatic pinning. Long-press an empty area on your Home Screen -> tap Widgets -> select "SwipeVault Storage & Cleaner".'
-      );
+      showDialog({
+        title: 'Add Widget Manually',
+        message:
+          'Your launcher blocked automatic pinning. Long-press an empty area on your Home Screen -> tap Widgets -> select "SwipeVault Storage & Cleaner".',
+        icon: 'apps',
+        tone: 'primary',
+        buttons: [{ text: 'Got It' }],
+      });
     }
   };
 
@@ -186,25 +192,37 @@ export default function WidgetAndRemindersScreen() {
     try {
       const status = await checkForAppUpdates();
       if (status.otaAvailable) {
-        Alert.alert('Instant OTA Update Ready', status.message, [
-          { text: 'Later', style: 'cancel' },
-          {
-            text: 'Update & Restart',
-            onPress: () => {
-              applyOtaUpdateNow().catch(() => {});
+        showDialog({
+          title: 'Instant OTA Update Ready',
+          message: status.message,
+          icon: 'cloud-download',
+          tone: 'primary',
+          buttons: [
+            { text: 'Later', style: 'cancel' },
+            {
+              text: 'Update & Restart',
+              onPress: () => {
+                applyOtaUpdateNow().catch(() => {});
+              },
             },
-          },
-        ]);
+          ],
+        });
       } else if (status.storeUpdateAvailable) {
-        Alert.alert(`Version ${status.latestStoreVersion} Available`, status.message, [
-          { text: 'Later', style: 'cancel' },
-          {
-            text: 'Open Play Store',
-            onPress: () => {
-              Linking.openURL(status.playStoreUrl).catch(() => {});
+        showDialog({
+          title: `Version ${status.latestStoreVersion} Available`,
+          message: status.message,
+          icon: 'sparkles',
+          tone: 'primary',
+          buttons: [
+            { text: 'Later', style: 'cancel' },
+            {
+              text: 'Open Play Store',
+              onPress: () => {
+                Linking.openURL(status.playStoreUrl).catch(() => {});
+              },
             },
-          },
-        ]);
+          ],
+        });
       } else {
         showToast(status.message);
       }
@@ -708,10 +726,13 @@ export default function WidgetAndRemindersScreen() {
                       },
                     ]}
                     onPress={() => {
-                      Alert.alert(
-                        'Trigger Test Crash?',
-                        'This intentionally crashes the app once so you can verify the crash report in Firebase Crashlytics.',
-                        [
+                      showDialog({
+                        title: 'Trigger Test Crash?',
+                        message:
+                          'This intentionally crashes the app once so you can verify the crash report in Firebase Crashlytics.',
+                        icon: 'bug',
+                        tone: 'danger',
+                        buttons: [
                           { text: 'Cancel', style: 'cancel' },
                           {
                             text: 'Crash Now',
@@ -720,8 +741,8 @@ export default function WidgetAndRemindersScreen() {
                               triggerTestCrashlyticsCrash().catch(() => {});
                             },
                           },
-                        ]
-                      );
+                        ],
+                      });
                     }}
                   >
                     <Ionicons name="bug-outline" size={15} color={theme.danger} />

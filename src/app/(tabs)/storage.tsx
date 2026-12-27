@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   Pressable,
   RefreshControl,
@@ -35,6 +34,7 @@ export default function StorageDashboardScreen() {
   const deleteJunkFilesNow = useAppStore((s) => s.deleteJunkFilesNow);
   const queueFileForDeletion = useAppStore((s) => s.queueFileForDeletion);
   const showToast = useAppStore((s) => s.showToast);
+  const showDialog = useAppStore((s) => s.showDialog);
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -58,10 +58,13 @@ export default function StorageDashboardScreen() {
 
   const handleScanNow = async () => {
     if (Platform.OS === 'android' && SwipeVaultNative.isAvailable() && !allFilesAccess) {
-      Alert.alert(
-        'Enable All-Files Access',
-        'To scan temp files, residual APKs, empty folders, and large files across your storage, enable All-Files Access for SwipeVault.',
-        [
+      showDialog({
+        title: 'Enable All-Files Access',
+        message:
+          'To scan temp files, residual APKs, empty folders, and large files across your storage, enable All-Files Access for SwipeVault.',
+        icon: 'folder-open',
+        tone: 'primary',
+        buttons: [
           { text: 'Not Now', style: 'cancel' },
           {
             text: 'Open Settings',
@@ -69,8 +72,8 @@ export default function StorageDashboardScreen() {
               SwipeVaultNative.requestAllFilesAccess().catch(() => {});
             },
           },
-        ]
-      );
+        ],
+      });
       return;
     }
     const res = await runJunkScan();
@@ -99,10 +102,12 @@ export default function StorageDashboardScreen() {
       return;
     }
     const total = junkScan.tempJunkFiles.reduce((s, f) => s + f.size, 0);
-    Alert.alert(
-      'Clean Temp & Log Files?',
-      `Remove ${junkScan.tempJunkFiles.length} temporary/log files (${formatBytes(total)})?`,
-      [
+    showDialog({
+      title: 'Clean Temp & Log Files?',
+      message: `Remove ${junkScan.tempJunkFiles.length} temporary/log files (${formatBytes(total)})?`,
+      icon: 'sparkles',
+      tone: 'danger',
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Clean Now',
@@ -113,8 +118,8 @@ export default function StorageDashboardScreen() {
             await runJunkScan();
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   const handleCleanEmptyFolders = async () => {
@@ -122,10 +127,12 @@ export default function StorageDashboardScreen() {
       showToast('No empty folders found');
       return;
     }
-    Alert.alert(
-      'Remove Empty Folders?',
-      `Delete ${junkScan.emptyFolders.length} empty folders from device storage?`,
-      [
+    showDialog({
+      title: 'Remove Empty Folders?',
+      message: `Delete ${junkScan.emptyFolders.length} empty folders from device storage?`,
+      icon: 'folder-open-outline',
+      tone: 'danger',
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Remove All',
@@ -136,8 +143,8 @@ export default function StorageDashboardScreen() {
             await runJunkScan();
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   const handleOpenSystemStorage = async () => {

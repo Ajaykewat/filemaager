@@ -87,8 +87,8 @@ export default function SwipeFeedScreen() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [stageHeight, setStageHeight] = useState(540);
 
-  const INITIAL_PAGE_SIZE = 24;
-  const NEXT_PAGE_SIZE = 36;
+  const INITIAL_PAGE_SIZE = 20;
+  const NEXT_PAGE_SIZE = 20;
 
   const binIdSet = useMemo(() => new Set(reviewBin.map((i) => i.id)), [reviewBin]);
   const binBytes = useMemo(
@@ -190,15 +190,8 @@ export default function SwipeFeedScreen() {
         setAllItems(fetched);
         setActiveIndex(0);
         reelsListRef.current?.scrollToOffset({ offset: 0, animated: false });
-
-        // Prefetch first 4 images immediately for buttery scrolling
-        const firstImageUris = fetched
-          .slice(0, 4)
-          .filter((i) => i.mediaType === 'image')
-          .map((i) => i.uri);
-        if (firstImageUris.length > 0) {
-          Image.prefetch(firstImageUris).catch(() => {});
-        }
+        // Release decoded image RAM from previous tab so large libraries never OOM
+        Image.clearMemoryCache().catch(() => {});
       } catch {
         if (myReqId === requestIdRef.current && seed.length === 0) {
           setAllItems([]);
@@ -269,17 +262,12 @@ export default function SwipeFeedScreen() {
   const safeIndex =
     visibleItems.length > 0 ? Math.min(activeIndex, visibleItems.length - 1) : 0;
 
-  // Prefetch next 3 images ahead of current Reel so swiping/scrolling is instantaneous
+  // Periodically trim decoded image RAM during long scroll sessions (1,000+ photos)
   useEffect(() => {
-    if (visibleItems.length === 0) return;
-    const upcomingUris = visibleItems
-      .slice(safeIndex + 1, safeIndex + 4)
-      .filter((it) => it.mediaType === 'image')
-      .map((it) => it.uri);
-    if (upcomingUris.length > 0) {
-      Image.prefetch(upcomingUris).catch(() => {});
+    if (safeIndex > 0 && safeIndex % 15 === 0) {
+      Image.clearMemoryCache().catch(() => {});
     }
-  }, [safeIndex, visibleItems]);
+  }, [safeIndex]);
 
   const reelItemHeight = Math.floor(
     Math.max(showRibbon ? stageHeight - RIBBON_RESERVED_HEIGHT : stageHeight, 300)
@@ -323,6 +311,13 @@ export default function SwipeFeedScreen() {
       });
     }
   }, [undoLastSwipe]);
+
+  const handleSaveToGallery = useCallback(
+    (item: SwipeMediaItem) => {
+      saveToGallery(item).catch(() => {});
+    },
+    [saveToGallery]
+  );
 
   const handleMoveToVault = useCallback(
     async (item: SwipeMediaItem) => {
@@ -672,12 +667,12 @@ export default function SwipeFeedScreen() {
                   decelerationRate="fast"
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
-                  windowSize={5}
-                  initialNumToRender={2}
+                  windowSize={3}
+                  initialNumToRender={1}
                   maxToRenderPerBatch={2}
-                  removeClippedSubviews
+                  updateCellsBatchingPeriod={60}
                   onEndReached={loadMoreFeed}
-                  onEndReachedThreshold={0.6}
+                  onEndReachedThreshold={0.75}
                   getItemLayout={(_, index) => ({
                     length: reelItemHeight,
                     offset: reelItemHeight * index,
@@ -705,7 +700,7 @@ export default function SwipeFeedScreen() {
                         onSwipeKeep={handleSwipeKeep}
                         onToggleLike={toggleLike}
                         onToggleBookmark={toggleBookmark}
-                        onSaveToGallery={(it) => saveToGallery(it)}
+                        onSaveToGallery={handleSaveToGallery}
                         onMoveToVault={handleMoveToVault}
                         onShare={handleShare}
                         onUndo={handleUndo}

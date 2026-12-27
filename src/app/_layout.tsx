@@ -11,6 +11,7 @@ import * as Notifications from 'expo-notifications';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { ToastBanner } from '@/components/ToastBanner';
+import { AppDialogModal } from '@/components/AppDialogModal';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { IssueReportModal } from '@/components/IssueReportModal';
 import { initFirebaseServices, logScreenView } from '@/services/firebaseService';
@@ -162,6 +163,7 @@ function RootLayout() {
             />
           </Stack>
           <ToastBanner />
+          <AppDialogModal />
           {!splashDone && (
             <AnimatedSplash appReady={initialized} onFinish={handleSplashFinish} />
           )}

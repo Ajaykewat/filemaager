@@ -166,6 +166,9 @@ export default function SavedCollectionsScreen() {
         data={items}
         keyExtractor={(item) => item.assetId}
         numColumns={3}
+        windowSize={5}
+        initialNumToRender={15}
+        maxToRenderPerBatch={15}
         contentContainerStyle={styles.gridContent}
         columnWrapperStyle={styles.gridRow}
         ListEmptyComponent={
@@ -196,9 +199,12 @@ export default function SavedCollectionsScreen() {
           <Pressable style={styles.tile} onPress={() => setSelected(item)}>
             <Image
               source={{ uri: item.uri }}
+              recyclingKey={item.assetId}
               style={styles.tileImg}
               contentFit="cover"
-              cachePolicy="memory-disk"
+              allowDownscaling
+              decodeFormat="rgb"
+              cachePolicy="disk"
             />
             {item.mediaType === 'video' && (
               <View style={styles.tileBadge}>
@@ -244,8 +250,12 @@ export default function SavedCollectionsScreen() {
 
               <Image
                 source={{ uri: activeSelected.uri }}
+                recyclingKey={activeSelected.assetId}
                 style={styles.lightboxImage}
                 contentFit="contain"
+                allowDownscaling
+                decodeFormat="rgb"
+                cachePolicy="disk"
               />
 
               <View style={styles.lightboxBar}>

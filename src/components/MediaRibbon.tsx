@@ -17,7 +17,7 @@ interface MediaRibbonProps {
 const THUMB_WIDTH = 50;
 const THUMB_GAP = 7;
 
-export function MediaRibbon({
+export const MediaRibbon = React.memo(function MediaRibbon({
   items,
   activeIndex,
   flags,
@@ -64,6 +64,9 @@ export function MediaRibbon({
         showsHorizontalScrollIndicator={false}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
+        windowSize={5}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
         getItemLayout={(_, index) => ({
           length: THUMB_WIDTH + THUMB_GAP,
           offset: (THUMB_WIDTH + THUMB_GAP) * index,
@@ -88,9 +91,12 @@ export function MediaRibbon({
             >
               <Image
                 source={{ uri: item.uri }}
+                recyclingKey={item.id}
                 style={styles.thumbImg}
                 contentFit="cover"
-                cachePolicy="memory-disk"
+                allowDownscaling
+                decodeFormat="rgb"
+                cachePolicy="disk"
               />
 
               {item.mediaType === 'video' && (
@@ -113,7 +119,7 @@ export function MediaRibbon({
       />
     </GlassCard>
   );
-}
+});
 
 const styles = StyleSheet.create({
   shell: {

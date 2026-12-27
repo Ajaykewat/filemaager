@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   StyleSheet,
@@ -25,6 +24,7 @@ export default function ReviewBinModal() {
   const restoreAllReviewBin = useAppStore((s) => s.restoreAllReviewBin);
   const commitReviewBinDeletion = useAppStore((s) => s.commitReviewBinDeletion);
   const showToast = useAppStore((s) => s.showToast);
+  const showDialog = useAppStore((s) => s.showDialog);
 
   const [deleting, setDeleting] = useState(false);
 
@@ -35,10 +35,12 @@ export default function ReviewBinModal() {
 
   const handleConfirmDelete = () => {
     if (reviewBin.length === 0 || deleting) return;
-    Alert.alert(
-      'Delete Queued Files?',
-      `Permanently remove ${reviewBin.length} item${reviewBin.length === 1 ? '' : 's'} and free ~${formatBytes(totalBytes)}? Android will ask once for batch confirmation.`,
-      [
+    showDialog({
+      title: 'Delete Queued Files?',
+      message: `Permanently remove ${reviewBin.length} item${reviewBin.length === 1 ? '' : 's'} and free ~${formatBytes(totalBytes)}? Android will ask once for batch confirmation.`,
+      icon: 'trash',
+      tone: 'danger',
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: `Delete (${formatBytes(totalBytes)})`,
@@ -56,8 +58,8 @@ export default function ReviewBinModal() {
             }
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   return (
@@ -110,6 +112,9 @@ export default function ReviewBinModal() {
           data={reviewBin}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
+          windowSize={5}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
           renderItem={({ item }) => (
             <View
               style={[
@@ -125,9 +130,12 @@ export default function ReviewBinModal() {
                 <View style={styles.thumbWrap}>
                   <Image
                     source={{ uri: item.uri }}
+                    recyclingKey={item.id}
                     style={styles.thumb}
                     contentFit="cover"
-                    cachePolicy="memory-disk"
+                    allowDownscaling
+                    decodeFormat="rgb"
+                    cachePolicy="disk"
                   />
                   {item.mediaType === 'video' && (
                     <View style={styles.videoTag}>

@@ -49,6 +49,7 @@ import {
   type SwipeHistoryEntry,
   type SwipeMediaItem,
 } from '@/types/media';
+import type { AppDialogConfig } from '@/components/AppDialogModal';
 
 interface AppState {
   initialized: boolean;
@@ -63,6 +64,7 @@ interface AppState {
   settings: AppSettings;
   swipeUndoStack: SwipeHistoryEntry[];
   toastMessage: string | null;
+  activeDialog: AppDialogConfig | null;
   adminUnlocked: boolean;
   videosMuted: boolean;
 
@@ -70,6 +72,8 @@ interface AppState {
   unlockAdminMode: (password: string) => Promise<boolean>;
   lockAdminMode: () => void;
   toggleVideosMuted: () => void;
+  showDialog: (config: AppDialogConfig) => void;
+  hideDialog: () => void;
   refreshStorage: () => Promise<void>;
   runJunkScan: () => Promise<JunkScanResult | null>;
   refreshAllFilesPermission: () => void;
@@ -111,8 +115,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   swipeUndoStack: [],
   toastMessage: null,
+  activeDialog: null,
   adminUnlocked: false,
   videosMuted: true,
+
+  showDialog: (config: AppDialogConfig) => set({ activeDialog: config }),
+  hideDialog: () => set({ activeDialog: null }),
 
   toggleVideosMuted: () => {
     set((state) => ({ videosMuted: !state.videosMuted }));
