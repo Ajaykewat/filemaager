@@ -9,8 +9,87 @@ import {
   requestPermissionsAsync,
   type AlbumMetadata,
 } from 'expo-media-library';
-import { File } from 'expo-file-system';
 import type { SwipeCategory, SwipeMediaItem } from '@/types/media';
+
+export interface MediaFeedPage {
+  items: SwipeMediaItem[];
+  hasMore: boolean;
+  nextOffset: number;
+  cachedAt: number;
+}
+
+const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
+const feedPageCache = new Map<string, MediaFeedPage>();
+let cachedAlbums: AlbumMetadata[] | null = null;
+const albumHandleCache = new Map<string, Album>();
+
+export function getCachedMediaFeed(key: string): MediaFeedPage | null {
+  const entry = feedPageCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.cachedAt > FEED_CACHE_TTL_MS) {
+    feedPageCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+export function setCachedMediaFeed(
+  key: string,
+  items: SwipeMediaItem[],
+  hasMore: boolean,
+  nextOffset: number
+): void {
+  feedPageCache.set(key, {
+    items,
+    hasMore,
+    nextOffset,
+    cachedAt: Date.now(),
+  });
+}
+
+export function invalidateMediaCache(key?: string): void {
+  if (key) {
+    feedPageCache.delete(key);
+  } else {
+    feedPageCache.clear();
+    cachedAlbums = null;
+    albumHandleCache.clear();
+  }
+}
+
+/**
+ * Returns instant pre-filtered items from the already-loaded `cat:all` cache
+ * so switching All -> Photos / Videos / Recent / Large Videos paints on frame 0
+ * while deeper paginated records hydrate in the background.
+ */
+export function getQuickSeedFromAllCache(category: SwipeCategory): SwipeMediaItem[] {
+  const allEntry = getCachedMediaFeed('cat:all');
+  if (!allEntry || allEntry.items.length === 0) return [];
+
+  if (category === 'all') return allEntry.items;
+  if (category === 'photos') {
+    return allEntry.items.filter((i) => i.mediaType === 'image');
+  }
+  if (category === 'videos') {
+    return allEntry.items.filter((i) => i.mediaType === 'video');
+  }
+  if (category === 'large_videos') {
+    return allEntry.items.filter((i) => i.mediaType === 'video' && i.duration >= 15);
+  }
+  if (category === 'screenshots') {
+    return allEntry.items.filter(
+      (i) =>
+        i.mediaType === 'image' &&
+        (i.filename.toLowerCase().includes('screenshot') ||
+          i.filename.toLowerCase().includes('screen_'))
+    );
+  }
+  if (category === 'recent') {
+    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return allEntry.items.filter((i) => i.creationTime >= sevenDaysAgoMs);
+  }
+  return [];
+}
 
 export interface MediaPermissionState {
   granted: boolean;
@@ -51,29 +130,53 @@ function estimateAssetSize(width: number, height: number, mediaType: 'image' | '
   return Math.round(pixels * 0.32);
 }
 
-async function resolveSizeBytes(
-  uri: string,
-  width: number,
-  height: number,
-  mediaType: 'image' | 'video',
-  duration: number
-): Promise<number> {
-  try {
-    if (uri.startsWith('file://')) {
-      const file = new File(uri);
-      if (file.exists && typeof file.size === 'number' && file.size > 0) {
-        return file.size;
+async function hydrateAssetsFast(
+  assets: Asset[],
+  albumName?: string
+): Promise<SwipeMediaItem[]> {
+  const hydrated = await Promise.all(
+    assets.map(async (asset): Promise<SwipeMediaItem | null> => {
+      try {
+        const info = await asset.getInfo();
+        const kind: 'image' | 'video' =
+          info.mediaType === MediaType.VIDEO ? 'video' : 'image';
+        const duration = info.duration ?? 0;
+        const sizeBytes = estimateAssetSize(info.width, info.height, kind, duration);
+        return {
+          id: info.id,
+          uri: info.uri,
+          filename: info.filename || 'Media Item',
+          mediaType: kind,
+          width: info.width || 1080,
+          height: info.height || 1920,
+          duration,
+          creationTime: info.creationTime ?? Date.now(),
+          modificationTime: info.modificationTime ?? Date.now(),
+          sizeBytes,
+          ...(albumName ? { albumName } : {}),
+          isSystemFavorite: Boolean(info.isFavorite),
+        };
+      } catch {
+        return null;
       }
-    }
-  } catch {
-    // Fallback to dimension/duration heuristic for content:// URIs
+    })
+  );
+  return hydrated.filter((item): item is SwipeMediaItem => item !== null);
+}
+
+async function getCachedAlbumHandle(title: string): Promise<Album | null> {
+  const existing = albumHandleCache.get(title);
+  if (existing) return existing;
+  const album = await Album.get(title).catch(() => null);
+  if (album) {
+    albumHandleCache.set(title, album);
   }
-  return estimateAssetSize(width, height, mediaType, duration);
+  return album;
 }
 
 export async function fetchMediaByCategory(
   category: SwipeCategory,
-  limit = 60,
+  limit = 24,
   offset = 0
 ): Promise<SwipeMediaItem[]> {
   if (Platform.OS === 'web') {
@@ -89,7 +192,7 @@ export async function fetchMediaByCategory(
   } else if (category === 'large_videos') {
     query = query.eq(AssetField.MEDIA_TYPE, MediaType.VIDEO).gte(AssetField.DURATION, 15);
   } else if (category === 'screenshots') {
-    const screenshotsAlbum = await Album.get('Screenshots').catch(() => null);
+    const screenshotsAlbum = await getCachedAlbumHandle('Screenshots');
     if (screenshotsAlbum) {
       query = query.album(screenshotsAlbum);
     } else {
@@ -105,46 +208,13 @@ export async function fetchMediaByCategory(
   }
 
   const assets = await query.limit(limit).offset(offset).exe();
-
-  const hydrated = await Promise.all(
-    assets.map(async (asset): Promise<SwipeMediaItem | null> => {
-      try {
-        const info = await asset.getInfo();
-        const kind: 'image' | 'video' =
-          info.mediaType === MediaType.VIDEO ? 'video' : 'image';
-        const duration = info.duration ?? 0;
-        const sizeBytes = await resolveSizeBytes(
-          info.uri,
-          info.width,
-          info.height,
-          kind,
-          duration
-        );
-        return {
-          id: info.id,
-          uri: info.uri,
-          filename: info.filename || 'Media Item',
-          mediaType: kind,
-          width: info.width || 1080,
-          height: info.height || 1920,
-          duration,
-          creationTime: info.creationTime ?? Date.now(),
-          modificationTime: info.modificationTime ?? Date.now(),
-          sizeBytes,
-          isSystemFavorite: Boolean(info.isFavorite),
-        };
-      } catch {
-        return null;
-      }
-    })
-  );
-
-  let items = hydrated.filter((item): item is SwipeMediaItem => item !== null);
+  let items = await hydrateAssetsFast(assets);
 
   if (category === 'screenshots') {
-    const looksLikeScreenshot = items.filter((item) =>
-      item.filename.toLowerCase().includes('screenshot') ||
-      item.filename.toLowerCase().includes('screen_')
+    const looksLikeScreenshot = items.filter(
+      (item) =>
+        item.filename.toLowerCase().includes('screenshot') ||
+        item.filename.toLowerCase().includes('screen_')
     );
     if (looksLikeScreenshot.length > 0) {
       items = looksLikeScreenshot;
@@ -154,8 +224,9 @@ export async function fetchMediaByCategory(
   return items;
 }
 
-export async function fetchDeviceAlbums(): Promise<AlbumMetadata[]> {
+export async function fetchDeviceAlbums(forceRefresh = false): Promise<AlbumMetadata[]> {
   if (Platform.OS === 'web') return [];
+  if (!forceRefresh && cachedAlbums) return cachedAlbums;
   try {
     const raw = await Album.getAlbumsMetadata();
     const seenIds = new Set<string>();
@@ -173,6 +244,7 @@ export async function fetchDeviceAlbums(): Promise<AlbumMetadata[]> {
       unique.push({ ...alb, id: idKey, title });
     }
 
+    cachedAlbums = unique;
     return unique;
   } catch {
     return [];
@@ -181,53 +253,21 @@ export async function fetchDeviceAlbums(): Promise<AlbumMetadata[]> {
 
 export async function fetchMediaByAlbumTitle(
   albumTitle: string,
-  limit = 100
+  limit = 24,
+  offset = 0
 ): Promise<SwipeMediaItem[]> {
   if (Platform.OS === 'web') return [];
-  const album = await Album.get(albumTitle).catch(() => null);
+  const album = await getCachedAlbumHandle(albumTitle);
   if (!album) return [];
 
   const assets = await new Query()
     .album(album)
     .orderBy({ key: AssetField.CREATION_TIME, ascending: false })
     .limit(limit)
+    .offset(offset)
     .exe();
 
-  const hydrated = await Promise.all(
-    assets.map(async (asset): Promise<SwipeMediaItem | null> => {
-      try {
-        const info = await asset.getInfo();
-        const kind: 'image' | 'video' =
-          info.mediaType === MediaType.VIDEO ? 'video' : 'image';
-        const duration = info.duration ?? 0;
-        const sizeBytes = await resolveSizeBytes(
-          info.uri,
-          info.width,
-          info.height,
-          kind,
-          duration
-        );
-        return {
-          id: info.id,
-          uri: info.uri,
-          filename: info.filename || 'Media Item',
-          mediaType: kind,
-          width: info.width || 1080,
-          height: info.height || 1920,
-          duration,
-          creationTime: info.creationTime ?? Date.now(),
-          modificationTime: info.modificationTime ?? Date.now(),
-          sizeBytes,
-          albumName: albumTitle,
-          isSystemFavorite: Boolean(info.isFavorite),
-        };
-      } catch {
-        return null;
-      }
-    })
-  );
-
-  return hydrated.filter((item): item is SwipeMediaItem => item !== null);
+  return hydrateAssetsFast(assets, albumTitle);
 }
 
 export async function toggleSystemFavorite(assetId: string, isFavorite: boolean): Promise<void> {

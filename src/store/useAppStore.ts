@@ -23,6 +23,7 @@ import {
 } from '@/db/database';
 import {
   batchDeleteMediaAssets,
+  invalidateMediaCache,
   saveMediaToGalleryAlbum,
   toggleSystemFavorite,
 } from '@/services/mediaService';
@@ -34,7 +35,11 @@ import {
 import { scheduleCleanupReminders } from '@/services/reminderService';
 import { logAnalyticsEvent } from '@/services/firebaseService';
 import { measurePerformance } from '@/services/perfService';
-import { verifyAdminPassword } from '@/services/adminAuthService';
+import {
+  loadPersistedAdminAccess,
+  persistAdminAccess,
+  verifyAdminPassword,
+} from '@/services/adminAuthService';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -59,10 +64,12 @@ interface AppState {
   swipeUndoStack: SwipeHistoryEntry[];
   toastMessage: string | null;
   adminUnlocked: boolean;
+  videosMuted: boolean;
 
   initialize: () => Promise<void>;
   unlockAdminMode: (password: string) => Promise<boolean>;
   lockAdminMode: () => void;
+  toggleVideosMuted: () => void;
   refreshStorage: () => Promise<void>;
   runJunkScan: () => Promise<JunkScanResult | null>;
   refreshAllFilesPermission: () => void;
@@ -105,18 +112,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   swipeUndoStack: [],
   toastMessage: null,
   adminUnlocked: false,
+  videosMuted: true,
+
+  toggleVideosMuted: () => {
+    set((state) => ({ videosMuted: !state.videosMuted }));
+  },
 
   unlockAdminMode: async (password: string) => {
     const ok = await verifyAdminPassword(password);
     if (ok) {
       set({ adminUnlocked: true });
-      get().showToast('Admin Access unlocked for this session');
+      await persistAdminAccess(true);
+      get().showToast('Admin Access unlocked & saved');
     }
     return ok;
   },
 
   lockAdminMode: () => {
     set({ adminUnlocked: false });
+    persistAdminAccess(false).catch(() => {});
     get().showToast('Admin Access locked');
   },
 
@@ -134,15 +148,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().initialized) return;
     await measurePerformance('app_sqlite_and_storage_init', async () => {
       await initDatabase();
-      const [flags, reviewBin, cleanupHistory, totalReclaimedBytes, settings, storageStats] =
-        await Promise.all([
-          loadAllFlags(),
-          loadReviewBin(),
-          loadCleanupHistory(),
-          loadTotalReclaimedBytes(),
-          loadSettings(),
-          getDeviceStorageStats(),
-        ]);
+      const [
+        flags,
+        reviewBin,
+        cleanupHistory,
+        totalReclaimedBytes,
+        settings,
+        storageStats,
+        persistedAdmin,
+      ] = await Promise.all([
+        loadAllFlags(),
+        loadReviewBin(),
+        loadCleanupHistory(),
+        loadTotalReclaimedBytes(),
+        loadSettings(),
+        getDeviceStorageStats(),
+        loadPersistedAdminAccess(),
+      ]);
 
       const allFilesAccess = SwipeVaultNative.hasAllFilesAccess();
 
@@ -155,6 +177,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         settings,
         storageStats,
         allFilesAccess,
+        adminUnlocked: persistedAdmin,
       });
 
       await syncHomeWidget({
@@ -411,6 +434,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     if (mediaItems.length > 0) {
       await batchDeleteMediaAssets(mediaItems.map((i) => i.id));
+      invalidateMediaCache();
       deletedCount += mediaItems.length;
       freedBytes += mediaItems.reduce((sum, i) => sum + i.sizeBytes, 0);
       successfullyDeletedIds.push(...mediaItems.map((i) => i.id));

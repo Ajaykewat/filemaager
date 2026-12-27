@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
+import { useAppStore } from '@/store/useAppStore';
 import { formatDuration } from '@/utils/format';
 
 interface MediaVideoPlayerProps {
@@ -11,41 +12,45 @@ interface MediaVideoPlayerProps {
   autoPlay: boolean;
 }
 
+function syncPlayerMuted(instance: VideoPlayer, muted: boolean): void {
+  instance.muted = muted;
+}
+
 export function MediaVideoPlayer({
   uri,
   duration,
   isActive,
   autoPlay,
 }: MediaVideoPlayerProps) {
-  const [muted, setMuted] = useState(true);
+  const videosMuted = useAppStore((s) => s.videosMuted);
+  const toggleVideosMuted = useAppStore((s) => s.toggleVideosMuted);
   const [pausedByUser, setPausedByUser] = useState(false);
 
   const player = useVideoPlayer(uri, (instance) => {
     instance.loop = true;
-    instance.muted = true;
+    instance.muted = videosMuted;
   });
+
+  // Sync global speaker preference whenever user toggles audio or scrolls to another video
+  useEffect(() => {
+    syncPlayerMuted(player, videosMuted);
+  }, [player, videosMuted]);
 
   useEffect(() => {
     if (isActive && autoPlay && !pausedByUser) {
+      syncPlayerMuted(player, videosMuted);
       player.play();
     } else {
       player.pause();
     }
-  }, [isActive, autoPlay, pausedByUser, player]);
-
-  const toggleMute = () => {
-    setMuted((prev) => {
-      const next = !prev;
-      player.muted = next;
-      return next;
-    });
-  };
+  }, [isActive, autoPlay, pausedByUser, player, videosMuted]);
 
   const togglePlay = () => {
     if (player.playing) {
       player.pause();
       setPausedByUser(true);
     } else {
+      syncPlayerMuted(player, videosMuted);
       player.play();
       setPausedByUser(false);
     }
@@ -75,15 +80,18 @@ export function MediaVideoPlayer({
         </View>
 
         <Pressable
-          style={styles.muteBtn}
+          style={[
+            styles.muteBtn,
+            !videosMuted && styles.unmutedBtn,
+          ]}
           onPress={(e) => {
             e.stopPropagation();
-            toggleMute();
+            toggleVideosMuted();
           }}
           hitSlop={10}
         >
           <Ionicons
-            name={muted ? 'volume-mute' : 'volume-high'}
+            name={videosMuted ? 'volume-mute' : 'volume-high'}
             size={16}
             color="#FFFFFF"
           />
@@ -143,11 +151,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   muteBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: 'rgba(0,0,0,0.62)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  unmutedBtn: {
+    backgroundColor: 'rgba(99,102,241,0.88)',
   },
 });

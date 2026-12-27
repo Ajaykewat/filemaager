@@ -30,6 +30,10 @@ import {
   fetchDeviceAlbums,
   fetchMediaByAlbumTitle,
   fetchMediaByCategory,
+  getCachedMediaFeed,
+  getQuickSeedFromAllCache,
+  invalidateMediaCache,
+  setCachedMediaFeed,
 } from '@/services/mediaService';
 import { measurePerformance } from '@/services/perfService';
 import { moveMediaToPrivateVault } from '@/services/vaultService';
@@ -66,6 +70,11 @@ export default function SwipeFeedScreen() {
   const showToast = useAppStore((s) => s.showToast);
 
   const reelsListRef = useRef<GestureFlatList<SwipeMediaItem>>(null);
+  const requestIdRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const hasMoreRef = useRef(true);
+  const nextOffsetRef = useRef(0);
+
   const [category, setCategory] = useState<SwipeCategory>('all');
   const [selectedAlbum, setSelectedAlbum] = useState<string | null>(null);
   const [deviceAlbums, setDeviceAlbums] = useState<AlbumMetadata[]>([]);
@@ -78,92 +87,178 @@ export default function SwipeFeedScreen() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [stageHeight, setStageHeight] = useState(540);
 
+  const INITIAL_PAGE_SIZE = 24;
+  const NEXT_PAGE_SIZE = 36;
+
   const binIdSet = useMemo(() => new Set(reviewBin.map((i) => i.id)), [reviewBin]);
   const binBytes = useMemo(
     () => reviewBin.reduce((sum, item) => sum + item.sizeBytes, 0),
     [reviewBin]
   );
 
-  const loadFeed = useCallback(
-    async (selectedCategory: SwipeCategory, albumTitle: string | null, demoOverride = false) => {
-      setLoading(true);
-      try {
-        if (demoOverride) {
-          setAllItems(DEMO_SWIPE_ITEMS);
-          setActiveIndex(0);
-          setLoading(false);
-          return;
-        }
-        const perm = await checkMediaPermissions();
-        setHasPermission(perm.granted);
-        if (!perm.granted) {
-          setAllItems([]);
-          setLoading(false);
-          return;
-        }
-        const [fetched, albums] = await Promise.all([
-          albumTitle
-            ? fetchMediaByAlbumTitle(albumTitle, 120)
-            : fetchMediaByCategory(selectedCategory, 100, 0),
-          fetchDeviceAlbums(),
-        ]);
-        setDeviceAlbums(albums);
-        setAllItems(fetched);
-        setActiveIndex(0);
-      } catch {
-        setAllItems([]);
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  const feedKey = selectedAlbum ? `alb:${selectedAlbum}` : `cat:${category}`;
 
+  // Fetch permission + device album list once on mount (not on every tab switch)
   useEffect(() => {
-    let active = true;
+    let mounted = true;
     (async () => {
-      try {
-        if (useDemoDeck) {
-          if (active) {
-            setAllItems(DEMO_SWIPE_ITEMS);
-            setActiveIndex(0);
-            setLoading(false);
-          }
-          return;
-        }
-        const perm = await checkMediaPermissions();
-        if (!active) return;
-        setHasPermission(perm.granted);
-        if (!perm.granted) {
-          setAllItems([]);
-          setLoading(false);
-          return;
-        }
-        const [fetched, albums] = await measurePerformance(
-          'media_feed_load',
-          () =>
-            Promise.all([
-              selectedAlbum
-                ? fetchMediaByAlbumTitle(selectedAlbum, 120)
-                : fetchMediaByCategory(category, 100, 0),
-              fetchDeviceAlbums(),
-            ]),
-          { scope: selectedAlbum ? 'album' : category }
-        );
-        if (!active) return;
-        setDeviceAlbums(albums);
-        setAllItems(fetched);
-        setActiveIndex(0);
-      } catch {
-        if (active) setAllItems([]);
-      } finally {
-        if (active) setLoading(false);
+      const perm = await checkMediaPermissions();
+      if (!mounted) return;
+      setHasPermission(perm.granted);
+      if (perm.granted) {
+        const albums = await fetchDeviceAlbums();
+        if (mounted) setDeviceAlbums(albums);
+      } else {
+        setLoading(false);
       }
     })();
     return () => {
-      active = false;
+      mounted = false;
     };
-  }, [category, selectedAlbum, useDemoDeck]);
+  }, []);
+
+  const loadFeed = useCallback(
+    async (
+      selectedCategory: SwipeCategory,
+      albumTitle: string | null,
+      demoOverride = false,
+      forceRefresh = false
+    ) => {
+      const myReqId = ++requestIdRef.current;
+      const key = albumTitle ? `alb:${albumTitle}` : `cat:${selectedCategory}`;
+
+      if (demoOverride) {
+        setAllItems(DEMO_SWIPE_ITEMS);
+        hasMoreRef.current = false;
+        nextOffsetRef.current = DEMO_SWIPE_ITEMS.length;
+        setActiveIndex(0);
+        setLoading(false);
+        return;
+      }
+
+      if (forceRefresh) {
+        invalidateMediaCache(key);
+      }
+
+      // 1. Instant 0ms render from in-memory feed cache when switching tabs back & forth
+      const cached = !forceRefresh ? getCachedMediaFeed(key) : null;
+      if (cached && cached.items.length > 0) {
+        setAllItems(cached.items);
+        hasMoreRef.current = cached.hasMore;
+        nextOffsetRef.current = cached.nextOffset;
+        setActiveIndex(0);
+        setLoading(false);
+        reelsListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        return;
+      }
+
+      // 2. Instant frame-0 pre-filter seed from `All Media` cache while hydrating full category
+      const seed = !albumTitle && !forceRefresh ? getQuickSeedFromAllCache(selectedCategory) : [];
+      if (seed.length > 0) {
+        setAllItems(seed);
+        setActiveIndex(0);
+        setLoading(false);
+        reelsListRef.current?.scrollToOffset({ offset: 0, animated: false });
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        const perm = hasPermission === true ? { granted: true } : await checkMediaPermissions();
+        if (myReqId !== requestIdRef.current) return;
+        setHasPermission(perm.granted);
+        if (!perm.granted) {
+          setAllItems([]);
+          setLoading(false);
+          return;
+        }
+
+        const fetched = await measurePerformance(
+          'media_feed_load',
+          () =>
+            albumTitle
+              ? fetchMediaByAlbumTitle(albumTitle, INITIAL_PAGE_SIZE, 0)
+              : fetchMediaByCategory(selectedCategory, INITIAL_PAGE_SIZE, 0),
+          { scope: albumTitle ? 'album' : selectedCategory }
+        );
+        if (myReqId !== requestIdRef.current) return;
+
+        const hasMore = fetched.length >= INITIAL_PAGE_SIZE;
+        hasMoreRef.current = hasMore;
+        nextOffsetRef.current = fetched.length;
+        setCachedMediaFeed(key, fetched, hasMore, fetched.length);
+        setAllItems(fetched);
+        setActiveIndex(0);
+        reelsListRef.current?.scrollToOffset({ offset: 0, animated: false });
+
+        // Prefetch first 4 images immediately for buttery scrolling
+        const firstImageUris = fetched
+          .slice(0, 4)
+          .filter((i) => i.mediaType === 'image')
+          .map((i) => i.uri);
+        if (firstImageUris.length > 0) {
+          Image.prefetch(firstImageUris).catch(() => {});
+        }
+      } catch {
+        if (myReqId === requestIdRef.current && seed.length === 0) {
+          setAllItems([]);
+        }
+      } finally {
+        if (myReqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [hasPermission]
+  );
+
+  // Infinite pagination for large mobile libraries (thousands of photos & videos)
+  const loadMoreFeed = useCallback(async () => {
+    if (useDemoDeck || !hasPermission || loadingMoreRef.current || !hasMoreRef.current) {
+      return;
+    }
+    loadingMoreRef.current = true;
+    const myReqId = requestIdRef.current;
+    const offset = nextOffsetRef.current;
+
+    try {
+      const more = selectedAlbum
+        ? await fetchMediaByAlbumTitle(selectedAlbum, NEXT_PAGE_SIZE, offset)
+        : await fetchMediaByCategory(category, NEXT_PAGE_SIZE, offset);
+
+      if (myReqId !== requestIdRef.current) return;
+
+      const reachedEnd = more.length < NEXT_PAGE_SIZE;
+      hasMoreRef.current = !reachedEnd;
+      nextOffsetRef.current = offset + more.length;
+
+      if (more.length > 0) {
+        setAllItems((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          const merged = [...prev, ...more.filter((m) => !existingIds.has(m.id))];
+          setCachedMediaFeed(feedKey, merged, hasMoreRef.current, nextOffsetRef.current);
+          return merged;
+        });
+      }
+    } catch {
+      // ignore transient pagination error
+    } finally {
+      loadingMoreRef.current = false;
+    }
+  }, [category, feedKey, hasPermission, selectedAlbum, useDemoDeck]);
+
+  useEffect(() => {
+    if (hasPermission === null && !useDemoDeck) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        loadFeed(category, selectedAlbum, useDemoDeck, false).catch(() => {});
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [category, selectedAlbum, useDemoDeck, hasPermission, loadFeed]);
 
   const visibleItems = useMemo(() => {
     return allItems.filter(
@@ -174,6 +269,18 @@ export default function SwipeFeedScreen() {
   const safeIndex =
     visibleItems.length > 0 ? Math.min(activeIndex, visibleItems.length - 1) : 0;
 
+  // Prefetch next 3 images ahead of current Reel so swiping/scrolling is instantaneous
+  useEffect(() => {
+    if (visibleItems.length === 0) return;
+    const upcomingUris = visibleItems
+      .slice(safeIndex + 1, safeIndex + 4)
+      .filter((it) => it.mediaType === 'image')
+      .map((it) => it.uri);
+    if (upcomingUris.length > 0) {
+      Image.prefetch(upcomingUris).catch(() => {});
+    }
+  }, [safeIndex, visibleItems]);
+
   const reelItemHeight = Math.floor(
     Math.max(showRibbon ? stageHeight - RIBBON_RESERVED_HEIGHT : stageHeight, 300)
   );
@@ -183,7 +290,8 @@ export default function SwipeFeedScreen() {
     setHasPermission(res.granted);
     if (res.granted) {
       setUseDemoDeck(false);
-      await loadFeed(category, selectedAlbum, false);
+      fetchDeviceAlbums(true).then(setDeviceAlbums).catch(() => {});
+      await loadFeed(category, selectedAlbum, false, true);
     } else {
       showToast('Media permission is needed to browse your gallery');
     }
@@ -542,7 +650,7 @@ export default function SwipeFeedScreen() {
                 style={[styles.secondaryBtn, { borderColor: theme.glassBorder }]}
                 onPress={() => {
                   setSessionHandledIds(new Set());
-                  loadFeed(category, selectedAlbum, useDemoDeck);
+                  loadFeed(category, selectedAlbum, useDemoDeck, true);
                 }}
               >
                 <Text style={[styles.secondaryBtnText, { color: theme.textSecondary }]}>
@@ -565,8 +673,11 @@ export default function SwipeFeedScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                   windowSize={5}
-                  initialNumToRender={3}
-                  maxToRenderPerBatch={3}
+                  initialNumToRender={2}
+                  maxToRenderPerBatch={2}
+                  removeClippedSubviews
+                  onEndReached={loadMoreFeed}
+                  onEndReachedThreshold={0.6}
                   getItemLayout={(_, index) => ({
                     length: reelItemHeight,
                     offset: reelItemHeight * index,

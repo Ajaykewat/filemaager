@@ -1,9 +1,11 @@
+import { Platform } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { addDiagnosticLog } from '@/services/diagnosticLogger';
 
 // Salted SHA-256 hash — plaintext password is never bundled in app source.
 // Override at build time with EXPO_PUBLIC_ADMIN_PASSWORD_HASH if desired.
 const ADMIN_HASH_PREFIX = 'swipevault:admin:v1:';
+const SECURE_KEY_ADMIN_UNLOCKED = 'swipevault_admin_unlocked_v1';
 const DEFAULT_ADMIN_PASSWORD_HASH =
   '2915058fd5dc3d3c6796cc1a18aeebf03032a267fd49f2f6bacb3f7cd68ea348';
 
@@ -20,6 +22,33 @@ export function getExpectedAdminPasswordHash(): string {
     return custom;
   }
   return DEFAULT_ADMIN_PASSWORD_HASH;
+}
+
+export async function loadPersistedAdminAccess(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const SecureStore = await import('expo-secure-store');
+    const saved = await SecureStore.getItemAsync(SECURE_KEY_ADMIN_UNLOCKED);
+    return saved === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function persistAdminAccess(unlocked: boolean): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const SecureStore = await import('expo-secure-store');
+    if (unlocked) {
+      await SecureStore.setItemAsync(SECURE_KEY_ADMIN_UNLOCKED, '1', {
+        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+      });
+    } else {
+      await SecureStore.deleteItemAsync(SECURE_KEY_ADMIN_UNLOCKED);
+    }
+  } catch {
+    // non-fatal if keystore unavailable
+  }
 }
 
 export async function verifyAdminPassword(password: string): Promise<boolean> {

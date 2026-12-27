@@ -5,13 +5,13 @@ import * as TaskManager from 'expo-task-manager';
 import * as BackgroundTask from 'expo-background-task';
 import type { AppSettings, ReminderFrequency } from '@/types/media';
 import { getDeviceStorageStats, syncHomeWidget } from '@/services/storageService';
-import { loadReviewBin, loadSettings, loadTotalReclaimedBytes } from '@/db/database';
+import { loadReviewBin, loadTotalReclaimedBytes } from '@/db/database';
 import { formatBytes } from '@/utils/format';
 
 export const STORAGE_MONITOR_TASK = 'SWIPEVAULT_STORAGE_MONITOR_TASK';
 export const CLEANUP_CHANNEL_ID = 'cleanup-reminders';
 
-// Configure foreground presentation behavior
+// Configure foreground presentation behavior (non-sticky, dismissable banners)
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
@@ -21,13 +21,13 @@ Notifications.setNotificationHandler({
   }),
 });
 
-// Register background storage health monitor (runs periodically via Android WorkManager)
+// Background task strictly keeps the home-screen widget storage stats fresh silently.
+// Cleanup notifications ONLY fire on the user's scheduled reminder time (never unsolicited/sticky).
 if (Platform.OS !== 'web' && !TaskManager.isTaskDefined(STORAGE_MONITOR_TASK)) {
   TaskManager.defineTask(STORAGE_MONITOR_TASK, async () => {
     try {
-      const [stats, settings, bin, reclaimed] = await Promise.all([
+      const [stats, bin, reclaimed] = await Promise.all([
         getDeviceStorageStats(),
-        loadSettings(),
         loadReviewBin(),
         loadTotalReclaimedBytes(),
       ]);
@@ -38,20 +38,6 @@ if (Platform.OS !== 'web' && !TaskManager.isTaskDefined(STORAGE_MONITOR_TASK)) {
         queuedDeleteCount: bin.length,
         reclaimedBytes: reclaimed,
       });
-
-      if (
-        settings.reminderFrequency !== 'off' &&
-        stats.usedPercent >= settings.lowStorageThresholdPercent
-      ) {
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: `Storage is ${Math.round(stats.usedPercent)}% full`,
-            body: `Only ${formatBytes(stats.freeBytes)} left. Swipe through recent photos & clear junk to speed up your phone.`,
-            data: { route: '/storage' },
-          },
-          trigger: null,
-        });
-      }
 
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch {
@@ -67,7 +53,7 @@ export async function ensureNotificationChannel(): Promise<void> {
     importance: AndroidImportance.DEFAULT,
     vibrationPattern: [0, 180, 120, 180],
     lightColor: '#6366F1',
-    description: 'Reminds you to clear unused media, junk files, and phone caches.',
+    description: 'Scheduled reminders to clear unused media, junk files, and phone caches.',
   });
 }
 
@@ -84,7 +70,7 @@ export async function scheduleCleanupReminders(settings: AppSettings): Promise<b
   if (Platform.OS === 'web') return false;
   await ensureNotificationChannel();
 
-  // Cancel any existing recurring reminders before rescheduling
+  // Cancel any existing scheduled reminders and dismiss stale notifications
   await Notifications.cancelAllScheduledNotificationsAsync();
 
   const frequency: ReminderFrequency = settings.reminderFrequency;
@@ -96,11 +82,18 @@ export async function scheduleCleanupReminders(settings: AppSettings): Promise<b
   const granted = await requestNotificationPermissions();
   if (!granted) return false;
 
+  const baseContent = {
+    sticky: false,
+    autoDismiss: true,
+    sound: true,
+  };
+
   if (frequency === 'daily') {
     await Notifications.scheduleNotificationAsync({
       content: {
+        ...baseContent,
         title: 'Daily 1-minute photo cleanup',
-        body: 'Swipe through today’s screenshots, unused videos, and junk files to keep storage fast.',
+        body: 'Swipe through recent screenshots, unused videos, and junk files to keep storage fast.',
         data: { route: '/' },
       },
       trigger: {
@@ -113,6 +106,7 @@ export async function scheduleCleanupReminders(settings: AppSettings): Promise<b
   } else if (frequency === 'every3days') {
     await Notifications.scheduleNotificationAsync({
       content: {
+        ...baseContent,
         title: 'Time to clear junk files & cache',
         body: 'Check your remaining storage and swipe away unneeded media in seconds.',
         data: { route: '/storage' },
@@ -125,9 +119,10 @@ export async function scheduleCleanupReminders(settings: AppSettings): Promise<b
       },
     });
   } else {
-    // Weekly (Sunday morning by default)
+    // Weekly (Sunday at chosen time)
     await Notifications.scheduleNotificationAsync({
       content: {
+        ...baseContent,
         title: 'Weekly Storage Checkup',
         body: 'Clear unused photos, large videos, and app caches to keep your phone running smoothly.',
         data: { route: '/storage' },
@@ -157,8 +152,15 @@ export async function sendTestCleanupReminder(): Promise<boolean> {
       title: 'SwipeVault Cleanup Reminder',
       body: `${formatBytes(stats.freeBytes)} remaining (${Math.round(stats.usedPercent)}% used). Tap to swipe & clear junk files!`,
       data: { route: '/storage' },
+      sticky: false,
+      autoDismiss: true,
     },
-    trigger: null,
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: 3,
+      repeats: false,
+      channelId: CLEANUP_CHANNEL_ID,
+    },
   });
   return true;
 }

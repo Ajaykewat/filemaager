@@ -46,6 +46,12 @@ const FREQUENCIES: { id: ReminderFrequency; label: string }[] = [
 ];
 
 const THRESHOLDS = [75, 80, 85, 90];
+const REMINDER_HOURS = [
+  { hour: 9, label: '9:00 AM' },
+  { hour: 13, label: '1:00 PM' },
+  { hour: 19, label: '7:00 PM' },
+  { hour: 22, label: '10:00 PM' },
+];
 
 export default function WidgetAndRemindersScreen() {
   const theme = useTheme();
@@ -388,7 +394,40 @@ export default function WidgetAndRemindersScreen() {
           <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
           <Text style={[styles.subLabel, { color: theme.textSecondary }]}>
-            Low-Storage Auto Alert Threshold
+            Preferred Reminder Time (fires once at scheduled time)
+          </Text>
+          <View style={styles.chipGrid}>
+            {REMINDER_HOURS.map((slot) => {
+              const active = settings.reminderHour === slot.hour;
+              return (
+                <Pressable
+                  key={slot.hour}
+                  style={[
+                    styles.choiceChip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.surfaceElevated,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
+                  onPress={() => updateSetting('reminderHour', slot.hour)}
+                >
+                  <Text
+                    style={[
+                      styles.choiceChipText,
+                      { color: active ? '#FFFFFF' : theme.textSecondary },
+                    ]}
+                  >
+                    {slot.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+          <Text style={[styles.subLabel, { color: theme.textSecondary }]}>
+            Low-Storage Widget Warning Threshold
           </Text>
           <View style={styles.chipGrid}>
             {THRESHOLDS.map((pct) => {
@@ -418,18 +457,20 @@ export default function WidgetAndRemindersScreen() {
             })}
           </View>
 
-          <Pressable
-            style={[
-              styles.testNotifBtn,
-              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-            ]}
-            onPress={handleTestReminder}
-          >
-            <Ionicons name="paper-plane-outline" size={16} color={theme.primary} />
-            <Text style={[styles.testNotifText, { color: theme.text }]}>
-              Send Test Cleanup Reminder
-            </Text>
-          </Pressable>
+          {adminUnlocked && (
+            <Pressable
+              style={[
+                styles.testNotifBtn,
+                { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+              ]}
+              onPress={handleTestReminder}
+            >
+              <Ionicons name="paper-plane-outline" size={16} color={theme.primary} />
+              <Text style={[styles.testNotifText, { color: theme.text }]}>
+                Test Cleanup Notification (fires in 3s)
+              </Text>
+            </Pressable>
+          )}
         </View>
 
         {/* Swipe Experience Preferences */}
