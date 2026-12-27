@@ -12,7 +12,7 @@ import { FlatList as GestureFlatList } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
 import type { AlbumMetadata } from 'expo-media-library';
@@ -25,11 +25,13 @@ import { MediaRibbon } from '@/components/MediaRibbon';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import {
   askMediaPermissions,
+  buildRecentMonthBuckets,
   checkMediaPermissions,
   DEMO_SWIPE_ITEMS,
   fetchDeviceAlbums,
   fetchMediaByAlbumTitle,
   fetchMediaByCategory,
+  fetchMediaByMonth,
   getCachedMediaFeed,
   getQuickSeedFromAllCache,
   invalidateMediaCache,
@@ -38,13 +40,16 @@ import {
 import { measurePerformance } from '@/services/perfService';
 import { moveMediaToPrivateVault } from '@/services/vaultService';
 import { formatBytes } from '@/utils/format';
-import type { SwipeCategory, SwipeMediaItem } from '@/types/media';
+import type { MonthBucket, SwipeCategory, SwipeMediaItem } from '@/types/media';
 
 const CATEGORIES: { id: SwipeCategory; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { id: 'all', label: 'All Media', icon: 'images-outline' },
   { id: 'photos', label: 'Photos', icon: 'camera-outline' },
   { id: 'videos', label: 'Videos', icon: 'videocam-outline' },
+  { id: 'whatsapp', label: 'WhatsApp', icon: 'chatbubble-ellipses-outline' },
   { id: 'screenshots', label: 'Screenshots', icon: 'phone-portrait-outline' },
+  { id: 'old_screenshots', label: '30d+ Shots', icon: 'calendar-clear-outline' },
+  { id: 'on_this_day', label: 'On This Day', icon: 'sparkles-outline' },
   { id: 'large_videos', label: 'Large Videos', icon: 'film-outline' },
   { id: 'recent', label: 'Last 7 Days', icon: 'time-outline' },
 ];
@@ -77,6 +82,8 @@ export default function SwipeFeedScreen() {
 
   const [category, setCategory] = useState<SwipeCategory>('all');
   const [selectedAlbum, setSelectedAlbum] = useState<string | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState<MonthBucket | null>(null);
+  const [monthModalVisible, setMonthModalVisible] = useState(false);
   const [deviceAlbums, setDeviceAlbums] = useState<AlbumMetadata[]>([]);
   const [showRibbon, setShowRibbon] = useState(true);
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
@@ -87,6 +94,8 @@ export default function SwipeFeedScreen() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [stageHeight, setStageHeight] = useState(540);
 
+  const monthBuckets = useMemo(() => buildRecentMonthBuckets(24), []);
+
   const INITIAL_PAGE_SIZE = 20;
   const NEXT_PAGE_SIZE = 20;
 
@@ -96,7 +105,11 @@ export default function SwipeFeedScreen() {
     [reviewBin]
   );
 
-  const feedKey = selectedAlbum ? `alb:${selectedAlbum}` : `cat:${category}`;
+  const feedKey = selectedMonth
+    ? `mon:${selectedMonth.key}`
+    : selectedAlbum
+      ? `alb:${selectedAlbum}`
+      : `cat:${category}`;
 
   // Fetch permission + device album list once on mount (not on every tab switch)
   useEffect(() => {
@@ -121,11 +134,16 @@ export default function SwipeFeedScreen() {
     async (
       selectedCategory: SwipeCategory,
       albumTitle: string | null,
+      monthBucket: MonthBucket | null,
       demoOverride = false,
       forceRefresh = false
     ) => {
       const myReqId = ++requestIdRef.current;
-      const key = albumTitle ? `alb:${albumTitle}` : `cat:${selectedCategory}`;
+      const key = monthBucket
+        ? `mon:${monthBucket.key}`
+        : albumTitle
+          ? `alb:${albumTitle}`
+          : `cat:${selectedCategory}`;
 
       if (demoOverride) {
         setAllItems(DEMO_SWIPE_ITEMS);
@@ -153,7 +171,10 @@ export default function SwipeFeedScreen() {
       }
 
       // 2. Instant frame-0 pre-filter seed from `All Media` cache while hydrating full category
-      const seed = !albumTitle && !forceRefresh ? getQuickSeedFromAllCache(selectedCategory) : [];
+      const seed =
+        !albumTitle && !monthBucket && !forceRefresh
+          ? getQuickSeedFromAllCache(selectedCategory)
+          : [];
       if (seed.length > 0) {
         setAllItems(seed);
         setActiveIndex(0);
@@ -176,14 +197,16 @@ export default function SwipeFeedScreen() {
         const fetched = await measurePerformance(
           'media_feed_load',
           () =>
-            albumTitle
-              ? fetchMediaByAlbumTitle(albumTitle, INITIAL_PAGE_SIZE, 0)
-              : fetchMediaByCategory(selectedCategory, INITIAL_PAGE_SIZE, 0),
-          { scope: albumTitle ? 'album' : selectedCategory }
+            monthBucket
+              ? fetchMediaByMonth(monthBucket, INITIAL_PAGE_SIZE, 0)
+              : albumTitle
+                ? fetchMediaByAlbumTitle(albumTitle, INITIAL_PAGE_SIZE, 0)
+                : fetchMediaByCategory(selectedCategory, INITIAL_PAGE_SIZE, 0),
+          { scope: monthBucket ? 'month' : albumTitle ? 'album' : selectedCategory }
         );
         if (myReqId !== requestIdRef.current) return;
 
-        const hasMore = fetched.length >= INITIAL_PAGE_SIZE;
+        const hasMore = fetched.length >= INITIAL_PAGE_SIZE && selectedCategory !== 'on_this_day';
         hasMoreRef.current = hasMore;
         nextOffsetRef.current = fetched.length;
         setCachedMediaFeed(key, fetched, hasMore, fetched.length);
@@ -215,9 +238,11 @@ export default function SwipeFeedScreen() {
     const offset = nextOffsetRef.current;
 
     try {
-      const more = selectedAlbum
-        ? await fetchMediaByAlbumTitle(selectedAlbum, NEXT_PAGE_SIZE, offset)
-        : await fetchMediaByCategory(category, NEXT_PAGE_SIZE, offset);
+      const more = selectedMonth
+        ? await fetchMediaByMonth(selectedMonth, NEXT_PAGE_SIZE, offset)
+        : selectedAlbum
+          ? await fetchMediaByAlbumTitle(selectedAlbum, NEXT_PAGE_SIZE, offset)
+          : await fetchMediaByCategory(category, NEXT_PAGE_SIZE, offset);
 
       if (myReqId !== requestIdRef.current) return;
 
@@ -238,20 +263,20 @@ export default function SwipeFeedScreen() {
     } finally {
       loadingMoreRef.current = false;
     }
-  }, [category, feedKey, hasPermission, selectedAlbum, useDemoDeck]);
+  }, [category, feedKey, hasPermission, selectedAlbum, selectedMonth, useDemoDeck]);
 
   useEffect(() => {
     if (hasPermission === null && !useDemoDeck) return;
     let cancelled = false;
     Promise.resolve().then(() => {
       if (!cancelled) {
-        loadFeed(category, selectedAlbum, useDemoDeck, false).catch(() => {});
+        loadFeed(category, selectedAlbum, selectedMonth, useDemoDeck, false).catch(() => {});
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [category, selectedAlbum, useDemoDeck, hasPermission, loadFeed]);
+  }, [category, selectedAlbum, selectedMonth, useDemoDeck, hasPermission, loadFeed]);
 
   const visibleItems = useMemo(() => {
     return allItems.filter(
@@ -279,7 +304,7 @@ export default function SwipeFeedScreen() {
     if (res.granted) {
       setUseDemoDeck(false);
       fetchDeviceAlbums(true).then(setDeviceAlbums).catch(() => {});
-      await loadFeed(category, selectedAlbum, false, true);
+      await loadFeed(category, selectedAlbum, selectedMonth, false, true);
     } else {
       showToast('Media permission is needed to browse your gallery');
     }
@@ -385,6 +410,7 @@ export default function SwipeFeedScreen() {
 
   const usedPercent = Math.min(Math.max(storageStats?.usedPercent ?? 0, 0), 100);
   const sourceLabel =
+    selectedMonth?.label ??
     selectedAlbum ??
     CATEGORIES.find((c) => c.id === category)?.label ??
     'All Media';
@@ -504,13 +530,57 @@ export default function SwipeFeedScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.categoryList}
           >
+            {/* 1-Tap Smart Duplicate & Blurry Cleaner Shortcut */}
+            <Pressable
+              onPress={() => router.push('/smart-cleaner' as Href)}
+              style={[
+                styles.categoryChip,
+                {
+                  backgroundColor: theme.warningSoft,
+                  borderColor: theme.warning,
+                },
+              ]}
+            >
+              <Ionicons name="sparkles" size={13} color={theme.warning} />
+              <Text style={[styles.categoryLabel, { color: theme.warning }]}>
+                Smart Clean
+              </Text>
+            </Pressable>
+
+            {/* Month-by-Month Memory Cleaner Picker */}
+            <Pressable
+              onPress={() => setMonthModalVisible(true)}
+              style={[
+                styles.categoryChip,
+                {
+                  backgroundColor: selectedMonth ? '#8B5CF6' : theme.glassFill,
+                  borderColor: selectedMonth ? '#8B5CF6' : theme.glassBorder,
+                },
+              ]}
+            >
+              <Ionicons
+                name="calendar-outline"
+                size={13}
+                color={selectedMonth ? '#FFFFFF' : theme.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.categoryLabel,
+                  { color: selectedMonth ? '#FFFFFF' : theme.textSecondary },
+                ]}
+              >
+                {selectedMonth ? selectedMonth.shortLabel : 'By Month'}
+              </Text>
+            </Pressable>
+
             {CATEGORIES.map((cat) => {
-              const active = !selectedAlbum && category === cat.id;
+              const active = !selectedAlbum && !selectedMonth && category === cat.id;
               return (
                 <Pressable
                   key={cat.id}
                   onPress={() => {
                     setSelectedAlbum(null);
+                    setSelectedMonth(null);
                     setCategory(cat.id);
                     setSessionHandledIds(new Set());
                     setActiveIndex(0);
@@ -541,11 +611,12 @@ export default function SwipeFeedScreen() {
             })}
 
             {deviceAlbums.slice(0, 12).map((alb, idx) => {
-              const active = selectedAlbum === alb.title;
+              const active = !selectedMonth && selectedAlbum === alb.title;
               return (
                 <Pressable
                   key={`album-${alb.id}-${idx}`}
                   onPress={() => {
+                    setSelectedMonth(null);
                     setSelectedAlbum(alb.title);
                     setSessionHandledIds(new Set());
                     setActiveIndex(0);
@@ -645,7 +716,7 @@ export default function SwipeFeedScreen() {
                 style={[styles.secondaryBtn, { borderColor: theme.glassBorder }]}
                 onPress={() => {
                   setSessionHandledIds(new Set());
-                  loadFeed(category, selectedAlbum, useDemoDeck, true);
+                  loadFeed(category, selectedAlbum, selectedMonth, useDemoDeck, true);
                 }}
               >
                 <Text style={[styles.secondaryBtnText, { color: theme.textSecondary }]}>
@@ -724,6 +795,101 @@ export default function SwipeFeedScreen() {
           )}
         </View>
       </SafeAreaView>
+
+      {/* In-Tree Frosted-Glass Month-by-Month Memory Cleaner Picker */}
+      {monthModalVisible && (
+        <View style={styles.monthOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setMonthModalVisible(false)}
+          />
+          <GlassCard
+            strong
+            borderRadius={24}
+            style={styles.monthModalWrap}
+            contentStyle={styles.monthModalCard}
+          >
+            <View style={styles.monthModalHeader}>
+              <View>
+                <Text style={[styles.monthModalTitle, { color: theme.text }]}>
+                  Clean by Month
+                </Text>
+                <Text style={[styles.monthModalSub, { color: theme.textMuted }]}>
+                  Jump to any month and swipe through memories
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setMonthModalVisible(false)}
+                style={[
+                  styles.monthCloseBtn,
+                  { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+                ]}
+              >
+                <Ionicons name="close" size={18} color={theme.text} />
+              </Pressable>
+            </View>
+
+            <Pressable
+              style={[
+                styles.allMonthsBtn,
+                {
+                  backgroundColor: !selectedMonth ? theme.primarySoft : theme.surfaceElevated,
+                  borderColor: !selectedMonth ? theme.primary : theme.border,
+                },
+              ]}
+              onPress={() => {
+                setSelectedMonth(null);
+                setSessionHandledIds(new Set());
+                setActiveIndex(0);
+                setMonthModalVisible(false);
+              }}
+            >
+              <Ionicons name="images-outline" size={15} color={theme.primary} />
+              <Text style={[styles.allMonthsText, { color: theme.text }]}>
+                All Months (Default Feed)
+              </Text>
+            </Pressable>
+
+            <ScrollView
+              style={styles.monthGridScroll}
+              contentContainerStyle={styles.monthGrid}
+              showsVerticalScrollIndicator={false}
+            >
+              {monthBuckets.map((bucket) => {
+                const active = selectedMonth?.key === bucket.key;
+                return (
+                  <Pressable
+                    key={bucket.key}
+                    style={[
+                      styles.monthCell,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surfaceElevated,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                    ]}
+                    onPress={() => {
+                      setSelectedAlbum(null);
+                      setSelectedMonth(bucket);
+                      setSessionHandledIds(new Set());
+                      setActiveIndex(0);
+                      setMonthModalVisible(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.monthCellText,
+                        { color: active ? '#FFFFFF' : theme.text },
+                      ]}
+                    >
+                      {bucket.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </GlassCard>
+        </View>
+      )}
     </View>
   );
 }
@@ -928,5 +1094,83 @@ const styles = StyleSheet.create({
   secondaryBtnText: {
     fontSize: 14,
     fontWeight: '700',
+  },
+  monthOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(2, 6, 23, 0.72)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    zIndex: 80,
+  },
+  monthModalWrap: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '76%',
+  },
+  monthModalCard: {
+    padding: 18,
+    gap: 12,
+  },
+  monthModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  monthModalTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  monthModalSub: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  monthCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  allMonthsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  allMonthsText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  monthGridScroll: {
+    maxHeight: 310,
+  },
+  monthGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingBottom: 4,
+  },
+  monthCell: {
+    width: '31.2%',
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthCellText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

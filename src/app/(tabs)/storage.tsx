@@ -10,12 +10,14 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SwipeVaultNative } from 'swipevault-native';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { GlassBackdrop } from '@/components/GlassBackdrop';
+import { GlassCard } from '@/components/GlassCard';
+import { MilestonesCard } from '@/components/MilestonesCard';
 import { StorageMeterCard } from '@/components/StorageMeterCard';
 import { formatBytes } from '@/utils/format';
 
@@ -26,6 +28,7 @@ export default function StorageDashboardScreen() {
   const isScanningJunk = useAppStore((s) => s.isScanningJunk);
   const allFilesAccess = useAppStore((s) => s.allFilesAccess);
   const reviewBin = useAppStore((s) => s.reviewBin);
+  const cleanupHistory = useAppStore((s) => s.cleanupHistory);
   const totalReclaimedBytes = useAppStore((s) => s.totalReclaimedBytes);
 
   const refreshStorage = useAppStore((s) => s.refreshStorage);
@@ -206,6 +209,34 @@ export default function StorageDashboardScreen() {
           totalReclaimedBytes={totalReclaimedBytes}
           pendingBinBytes={pendingBinBytes}
           pendingBinCount={reviewBin.length}
+        />
+
+        {/* Smart On-Device Duplicate, Blurry & Old Screenshots Cleaner */}
+        <Pressable onPress={() => router.push('/smart-cleaner' as Href)}>
+          <GlassCard
+            borderRadius={20}
+            style={{ borderColor: theme.warning }}
+            contentStyle={styles.smartBanner}
+          >
+            <View style={[styles.smartIcon, { backgroundColor: theme.warningSoft }]}>
+              <Ionicons name="sparkles" size={22} color={theme.warning} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.smartTitle, { color: theme.text }]}>
+                Smart Photo Cleaner
+              </Text>
+              <Text style={[styles.smartSub, { color: theme.textSecondary }]}>
+                Find duplicate bursts, blurry photos &amp; 30d+ screenshots offline
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={theme.warning} />
+          </GlassCard>
+        </Pressable>
+
+        {/* Cleanup Streaks & Space-Saved Milestones */}
+        <MilestonesCard
+          cleanupHistory={cleanupHistory}
+          totalReclaimedBytes={totalReclaimedBytes}
         />
 
         {/* Pending Review Bin Callout */}
@@ -460,6 +491,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     marginTop: 1,
+  },
+  smartBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+  },
+  smartIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smartTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  smartSub: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 2,
   },
   sectionTitle: {
     fontSize: 16,

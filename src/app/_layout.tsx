@@ -161,6 +161,13 @@ function RootLayout() {
                 headerShown: false,
               }}
             />
+            <Stack.Screen
+              name="smart-cleaner"
+              options={{
+                presentation: 'modal',
+                headerShown: false,
+              }}
+            />
           </Stack>
           <ToastBanner />
           <AppDialogModal />

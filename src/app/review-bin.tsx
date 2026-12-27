@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -14,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/colors';
 import { useAppStore } from '@/store/useAppStore';
 import { GlassBackdrop } from '@/components/GlassBackdrop';
+import { maybeRequestPlayStoreReview } from '@/services/milestoneService';
 import { formatBytes, formatRelativeDate } from '@/utils/format';
 
 export default function ReviewBinModal() {
@@ -23,6 +25,7 @@ export default function ReviewBinModal() {
   const restoreFromReviewBin = useAppStore((s) => s.restoreFromReviewBin);
   const restoreAllReviewBin = useAppStore((s) => s.restoreAllReviewBin);
   const commitReviewBinDeletion = useAppStore((s) => s.commitReviewBinDeletion);
+  const updateSetting = useAppStore((s) => s.updateSetting);
   const showToast = useAppStore((s) => s.showToast);
   const showDialog = useAppStore((s) => s.showDialog);
 
@@ -49,8 +52,45 @@ export default function ReviewBinModal() {
             setDeleting(true);
             try {
               const res = await commitReviewBinDeletion();
-              showToast(`Freed ${formatBytes(res.freedBytes)} (${res.deletedCount} deleted)`);
+              const latestState = useAppStore.getState();
+              const lifetimeFreed = latestState.totalReclaimedBytes;
+
+              // Prompt native Google Play In-App Review only at peak delight moments
+              maybeRequestPlayStoreReview({
+                totalReclaimedBytes: lifetimeFreed,
+                sessionDeletedCount: res.deletedCount,
+                lastReviewPromptAt: latestState.settings.lastReviewPromptAt,
+              })
+                .then((prompted) => {
+                  if (prompted) {
+                    updateSetting('lastReviewPromptAt', Date.now()).catch(() => {});
+                  }
+                })
+                .catch(() => {});
+
               router.back();
+              if (res.deletedCount > 0) {
+                showDialog({
+                  title: `Freed ${formatBytes(res.freedBytes)}!`,
+                  message: `Cleaned ${res.deletedCount} item${res.deletedCount === 1 ? '' : 's'} in one batch. Total lifetime space reclaimed with SwipeVault: ${formatBytes(lifetimeFreed)}.`,
+                  icon: 'trophy',
+                  tone: 'success',
+                  buttons: [
+                    {
+                      text: 'Share Milestone',
+                      style: 'cancel',
+                      onPress: () => {
+                        Share.share({
+                          message: `I just freed ${formatBytes(res.freedBytes)} (${res.deletedCount} files) on my phone in seconds using SwipeVault — 100% offline!`,
+                        }).catch(() => {});
+                      },
+                    },
+                    { text: 'Awesome!' },
+                  ],
+                });
+              } else {
+                showToast('No files were deleted');
+              }
             } catch {
               showToast('Deletion cancelled or denied by system');
             } finally {

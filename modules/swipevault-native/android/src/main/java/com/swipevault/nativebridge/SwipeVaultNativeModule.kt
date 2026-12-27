@@ -5,6 +5,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -19,7 +21,11 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
 
 class SwipeVaultNativeModule : Module() {
   private val context: Context
@@ -319,6 +325,35 @@ class SwipeVaultNativeModule : Module() {
       SwipeVaultWidgetProvider.getPinnedWidgetCount(context)
     }
 
+    AsyncFunction("analyzePhotos") { items: List<Map<String, Any?>> ->
+      val results = mutableListOf<Map<String, Any>>()
+      for (entry in items) {
+        val id = (entry["id"] as? String) ?: continue
+        val uriStr = (entry["uri"] as? String) ?: continue
+        val analyzed = analyzeSinglePhoto(uriStr)
+        if (analyzed != null) {
+          results.add(
+            mapOf(
+              "id" to id,
+              "dHash" to analyzed.first,
+              "blurScore" to analyzed.second,
+              "ok" to true
+            )
+          )
+        } else {
+          results.add(
+            mapOf(
+              "id" to id,
+              "dHash" to "",
+              "blurScore" to -1.0,
+              "ok" to false
+            )
+          )
+        }
+      }
+      results
+    }
+
     AsyncFunction("requestPinWidget") { promise: Promise ->
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         promise.resolve(false)
@@ -406,6 +441,128 @@ class SwipeVaultNativeModule : Module() {
       total += if (f.isDirectory) computeDirSize(f) else f.length().toDouble()
     }
     return total
+  }
+
+  private fun openPhotoStream(uriStr: String): InputStream? {
+    return try {
+      if (uriStr.startsWith("content://")) {
+        context.contentResolver.openInputStream(Uri.parse(uriStr))
+      } else {
+        val cleanPath = if (uriStr.startsWith("file://")) {
+          Uri.parse(uriStr).path ?: uriStr
+        } else {
+          uriStr
+        }
+        val file = File(cleanPath)
+        if (file.exists() && file.canRead()) FileInputStream(file) else null
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /**
+   * Decodes a tiny downsampled RGB_565 thumbnail (<32 KB) to compute:
+   *  - 64-bit perceptual difference hash (9x8 grayscale dHash -> 16-char hex)
+   *  - Laplacian variance sharpness score on a 64x64 grayscale grid (lower = blurrier)
+   */
+  private fun analyzeSinglePhoto(uriStr: String): Pair<String, Double>? {
+    var sampled: Bitmap? = null
+    var blurBitmap: Bitmap? = null
+    var hashBitmap: Bitmap? = null
+    try {
+      val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      openPhotoStream(uriStr)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+        ?: return null
+
+      val srcW = boundsOpts.outWidth
+      val srcH = boundsOpts.outHeight
+      if (srcW <= 0 || srcH <= 0) return null
+
+      var sampleSize = 1
+      val target = 96
+      while ((srcW / (sampleSize * 2)) >= target && (srcH / (sampleSize * 2)) >= target) {
+        sampleSize *= 2
+      }
+
+      val decodeOpts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.RGB_565
+      }
+      sampled = openPhotoStream(uriStr)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+        ?: return null
+
+      // 1) 9x8 perceptual dHash
+      hashBitmap = Bitmap.createScaledBitmap(sampled, 9, 8, true)
+      val hashPixels = IntArray(9 * 8)
+      hashBitmap.getPixels(hashPixels, 0, 9, 0, 0, 9, 8)
+      val hashGray = IntArray(9 * 8) { idx ->
+        val p = hashPixels[idx]
+        val r = (p shr 16) and 0xFF
+        val g = (p shr 8) and 0xFF
+        val b = p and 0xFF
+        (r * 299 + g * 587 + b * 114) / 1000
+      }
+
+      var hi = 0L
+      var lo = 0L
+      var bitIndex = 0
+      for (y in 0 until 8) {
+        val rowOffset = y * 9
+        for (x in 0 until 8) {
+          val bit = if (hashGray[rowOffset + x] > hashGray[rowOffset + x + 1]) 1L else 0L
+          if (bitIndex < 32) {
+            hi = (hi shl 1) or bit
+          } else {
+            lo = (lo shl 1) or bit
+          }
+          bitIndex++
+        }
+      }
+      val dHash = String.format(Locale.US, "%08x%08x", hi and 0xFFFFFFFFL, lo and 0xFFFFFFFFL)
+
+      // 2) 64x64 Laplacian variance blur score
+      val bw = 64
+      val bh = 64
+      blurBitmap = Bitmap.createScaledBitmap(sampled, bw, bh, true)
+      val blurPixels = IntArray(bw * bh)
+      blurBitmap.getPixels(blurPixels, 0, bw, 0, 0, bw, bh)
+      val gray = DoubleArray(bw * bh) { idx ->
+        val p = blurPixels[idx]
+        val r = (p shr 16) and 0xFF
+        val g = (p shr 8) and 0xFF
+        val b = p and 0xFF
+        (r * 0.299) + (g * 0.587) + (b * 0.114)
+      }
+
+      var sum = 0.0
+      var sumSq = 0.0
+      var count = 0
+      for (y in 1 until (bh - 1)) {
+        val row = y * bw
+        for (x in 1 until (bw - 1)) {
+          val lap = (4.0 * gray[row + x]) -
+            gray[row + x - 1] -
+            gray[row + x + 1] -
+            gray[row - bw + x] -
+            gray[row + bw + x]
+          sum += lap
+          sumSq += lap * lap
+          count++
+        }
+      }
+      val mean = if (count > 0) sum / count else 0.0
+      val variance = if (count > 0) max(0.0, (sumSq / count) - (mean * mean)) else 0.0
+      val roundedScore = min(variance, 99999.0)
+
+      return Pair(dHash, roundedScore)
+    } catch (_: Exception) {
+      return null
+    } finally {
+      if (hashBitmap != null && hashBitmap != sampled) hashBitmap.recycle()
+      if (blurBitmap != null && blurBitmap != sampled) blurBitmap.recycle()
+      sampled?.recycle()
+    }
   }
 
   private fun clearDirectoryContents(dir: File): Double {

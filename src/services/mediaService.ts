@@ -9,7 +9,7 @@ import {
   requestPermissionsAsync,
   type AlbumMetadata,
 } from 'expo-media-library';
-import type { SwipeCategory, SwipeMediaItem } from '@/types/media';
+import type { MonthBucket, SwipeCategory, SwipeMediaItem } from '@/types/media';
 
 export interface MediaFeedPage {
   items: SwipeMediaItem[];
@@ -101,11 +101,66 @@ export function getQuickSeedFromAllCache(category: SwipeCategory): SwipeMediaIte
           i.filename.toLowerCase().includes('screen_'))
     );
   }
+  if (category === 'old_screenshots') {
+    const thirtyDaysAgoMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return allEntry.items.filter((i) => {
+      const ts = i.creationTime > 1e12 ? i.creationTime : i.creationTime * 1000;
+      return (
+        i.mediaType === 'image' &&
+        ts < thirtyDaysAgoMs &&
+        (i.filename.toLowerCase().includes('screenshot') ||
+          i.filename.toLowerCase().includes('screen_'))
+      );
+    });
+  }
+  if (category === 'whatsapp') {
+    return allEntry.items.filter((i) => {
+      const lower = i.filename.toLowerCase();
+      const alb = (i.albumName ?? '').toLowerCase();
+      return (
+        alb.includes('whatsapp') ||
+        alb.includes('telegram') ||
+        lower.includes('-wa') ||
+        lower.startsWith('wa_')
+      );
+    });
+  }
   if (category === 'recent') {
     const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    return allEntry.items.filter((i) => i.creationTime >= sevenDaysAgoMs);
+    return allEntry.items.filter((i) => {
+      const ts = i.creationTime > 1e12 ? i.creationTime : i.creationTime * 1000;
+      return ts >= sevenDaysAgoMs;
+    });
   }
   return [];
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Generates the last N calendar months as millisecond ranges for Month-by-Month Memory Cleaning.
+ */
+export function buildRecentMonthBuckets(monthsBack = 24, nowMs = Date.now()): MonthBucket[] {
+  const now = new Date(nowMs);
+  const buckets: MonthBucket[] = [];
+  for (let i = 0; i < monthsBack; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1, 0, 0, 0, 0);
+    const year = d.getFullYear();
+    const month = d.getMonth();
+    const startMs = d.getTime();
+    const endDate = new Date(year, month + 1, 0, 23, 59, 59, 999);
+    const endMs = endDate.getTime();
+    buckets.push({
+      key: `${year}-${String(month + 1).padStart(2, '0')}`,
+      label: `${SHORT_MONTHS[month]} ${year}`,
+      shortLabel: `${SHORT_MONTHS[month]} '${String(year).slice(-2)}`,
+      year,
+      month,
+      startMs,
+      endMs,
+    });
+  }
+  return buckets;
 }
 
 export interface MediaPermissionState {
@@ -208,7 +263,109 @@ export async function fetchMediaByCategory(
     return [];
   }
 
-  let query = new Query().orderBy({ key: AssetField.CREATION_TIME, ascending: false });
+  if (category === 'whatsapp') {
+    const candidateTitles = [
+      'WhatsApp Images',
+      'WhatsApp Video',
+      'WhatsApp Animated Gifs',
+      'Telegram Images',
+      'Telegram Video',
+    ];
+    const matchedAlbums: Album[] = [];
+    for (const title of candidateTitles) {
+      const alb = await getCachedAlbumHandle(title);
+      if (alb) matchedAlbums.push(alb);
+    }
+
+    if (matchedAlbums.length > 0) {
+      const perAlbum = Math.max(Math.ceil(limit / matchedAlbums.length), 8);
+      const albumOffset = Math.floor(offset / matchedAlbums.length);
+      const gathered: SwipeMediaItem[] = [];
+      for (const alb of matchedAlbums) {
+        const assets = await new Query()
+          .album(alb)
+          .orderBy({ key: AssetField.MODIFICATION_TIME, ascending: false })
+          .limit(perAlbum)
+          .offset(albumOffset)
+          .exe()
+          .catch(() => []);
+        const hydrated = await hydrateAssetsFast(assets, 'WhatsApp');
+        gathered.push(...hydrated);
+      }
+      const dedup = new Map<string, SwipeMediaItem>();
+      for (const it of gathered) dedup.set(it.id, it);
+      return Array.from(dedup.values())
+        .sort((a, b) => b.modificationTime - a.modificationTime)
+        .slice(0, limit);
+    }
+
+    // Fallback: filter recent gallery for WhatsApp/Telegram naming patterns
+    const assets = await new Query()
+      .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
+      .orderBy({ key: AssetField.MODIFICATION_TIME, ascending: false })
+      .limit(limit * 3)
+      .offset(offset)
+      .exe();
+    const hydrated = await hydrateAssetsFast(assets);
+    return hydrated
+      .filter((item) => {
+        const lower = item.filename.toLowerCase();
+        return lower.includes('-wa') || lower.startsWith('wa_') || lower.includes('whatsapp') || lower.includes('telegram');
+      })
+      .slice(0, limit);
+  }
+
+  if (category === 'on_this_day') {
+    if (offset > 0) return [];
+    const now = new Date();
+    const targetDay = now.getDate();
+    const targetMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+
+    // Query exact "On This Day" windows for the past 5 years (same day +/- 1 day)
+    const collected: SwipeMediaItem[] = [];
+    for (let y = 1; y <= 5; y++) {
+      const start = new Date(currentYear - y, targetMonth, targetDay - 1, 0, 0, 0, 0).getTime();
+      const end = new Date(currentYear - y, targetMonth, targetDay + 1, 23, 59, 59, 999).getTime();
+      const assets = await new Query()
+        .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
+        .gte(AssetField.MODIFICATION_TIME, start)
+        .lte(AssetField.MODIFICATION_TIME, end)
+        .orderBy({ key: AssetField.MODIFICATION_TIME, ascending: false })
+        .limit(12)
+        .exe()
+        .catch(() => []);
+      if (assets.length > 0) {
+        collected.push(...(await hydrateAssetsFast(assets, `On This Day ${currentYear - y}`)));
+      }
+    }
+
+    // If user's phone has <1 year of photos, show same calendar day from previous months
+    if (collected.length < 6) {
+      for (let m = 1; m <= 11; m++) {
+        const start = new Date(currentYear, targetMonth - m, targetDay - 1, 0, 0, 0, 0).getTime();
+        const end = new Date(currentYear, targetMonth - m, targetDay + 1, 23, 59, 59, 999).getTime();
+        const assets = await new Query()
+          .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
+          .gte(AssetField.MODIFICATION_TIME, start)
+          .lte(AssetField.MODIFICATION_TIME, end)
+          .orderBy({ key: AssetField.MODIFICATION_TIME, ascending: false })
+          .limit(6)
+          .exe()
+          .catch(() => []);
+        if (assets.length > 0) {
+          collected.push(...(await hydrateAssetsFast(assets, 'Throwback')));
+        }
+        if (collected.length >= limit) break;
+      }
+    }
+
+    const dedup = new Map<string, SwipeMediaItem>();
+    for (const it of collected) dedup.set(it.id, it);
+    return Array.from(dedup.values()).slice(0, limit);
+  }
+
+  let query = new Query().orderBy({ key: AssetField.MODIFICATION_TIME, ascending: false });
 
   if (category === 'photos') {
     query = query.eq(AssetField.MEDIA_TYPE, MediaType.IMAGE);
@@ -216,18 +373,22 @@ export async function fetchMediaByCategory(
     query = query.eq(AssetField.MEDIA_TYPE, MediaType.VIDEO);
   } else if (category === 'large_videos') {
     query = query.eq(AssetField.MEDIA_TYPE, MediaType.VIDEO).gte(AssetField.DURATION, 15);
-  } else if (category === 'screenshots') {
+  } else if (category === 'screenshots' || category === 'old_screenshots') {
     const screenshotsAlbum = await getCachedAlbumHandle('Screenshots');
     if (screenshotsAlbum) {
       query = query.album(screenshotsAlbum);
     } else {
       query = query.eq(AssetField.MEDIA_TYPE, MediaType.IMAGE);
     }
+    if (category === 'old_screenshots') {
+      const thirtyDaysAgoMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      query = query.lt(AssetField.MODIFICATION_TIME, thirtyDaysAgoMs);
+    }
   } else if (category === 'recent') {
-    const sevenDaysAgoSec = Math.floor((Date.now() - 7 * 24 * 60 * 60 * 1000) / 1000);
+    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
     query = query
       .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
-      .gte(AssetField.CREATION_TIME, sevenDaysAgoSec);
+      .gte(AssetField.MODIFICATION_TIME, sevenDaysAgoMs);
   } else {
     query = query.within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO]);
   }
@@ -235,7 +396,7 @@ export async function fetchMediaByCategory(
   const assets = await query.limit(limit).offset(offset).exe();
   let items = await hydrateAssetsFast(assets);
 
-  if (category === 'screenshots') {
+  if (category === 'screenshots' || category === 'old_screenshots') {
     const looksLikeScreenshot = items.filter(
       (item) =>
         item.filename.toLowerCase().includes('screenshot') ||
@@ -247,6 +408,24 @@ export async function fetchMediaByCategory(
   }
 
   return items;
+}
+
+export async function fetchMediaByMonth(
+  bucket: MonthBucket,
+  limit = 20,
+  offset = 0
+): Promise<SwipeMediaItem[]> {
+  if (Platform.OS === 'web') return [];
+  const assets = await new Query()
+    .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
+    .gte(AssetField.MODIFICATION_TIME, bucket.startMs)
+    .lte(AssetField.MODIFICATION_TIME, bucket.endMs)
+    .orderBy({ key: AssetField.MODIFICATION_TIME, ascending: false })
+    .limit(limit)
+    .offset(offset)
+    .exe();
+
+  return hydrateAssetsFast(assets, bucket.label);
 }
 
 export async function fetchDeviceAlbums(forceRefresh = false): Promise<AlbumMetadata[]> {

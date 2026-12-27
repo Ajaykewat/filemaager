@@ -66,7 +66,8 @@ export async function clearLocalAppCache(): Promise<number> {
 export function buildWidgetStatusMessage(
   stats: StorageStats,
   junkBytes: number,
-  queuedDeleteCount: number
+  queuedDeleteCount: number,
+  reclaimedBytes = 0
 ): string {
   if (queuedDeleteCount > 0) {
     return `${queuedDeleteCount} file${queuedDeleteCount === 1 ? '' : 's'} queued in Review Bin`;
@@ -76,6 +77,9 @@ export function buildWidgetStatusMessage(
   }
   if (stats.usedPercent >= 85) {
     return `Storage ${Math.round(stats.usedPercent)}% full — clean now`;
+  }
+  if (reclaimedBytes >= 50 * 1024 * 1024) {
+    return `${formatBytes(reclaimedBytes)} saved so far • Tap for Smart Clean`;
   }
   return `${formatBytes(stats.freeBytes)} remaining • Tap to tidy`;
 }
@@ -94,7 +98,8 @@ export async function syncHomeWidget(params: {
   const statusMessage = buildWidgetStatusMessage(
     params.stats,
     junkBytes,
-    params.queuedDeleteCount
+    params.queuedDeleteCount,
+    params.reclaimedBytes
   );
 
   return SwipeVaultNative.syncWidgetData({

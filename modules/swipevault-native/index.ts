@@ -58,6 +58,18 @@ export interface WidgetSyncPayload {
   statusMessage: string;
 }
 
+export interface PhotoAnalysisInput {
+  id: string;
+  uri: string;
+}
+
+export interface PhotoAnalysisOutput {
+  id: string;
+  dHash: string;
+  blurScore: number;
+  ok: boolean;
+}
+
 interface SwipeVaultNativeModuleSpec {
   getStorageStats(): Promise<StorageStats>;
   hasAllFilesAccess(): boolean;
@@ -73,6 +85,7 @@ interface SwipeVaultNativeModuleSpec {
   syncWidgetData(payload: WidgetSyncPayload): Promise<boolean>;
   getPinnedWidgetCount(): number;
   requestPinWidget(): Promise<boolean>;
+  analyzePhotos(items: PhotoAnalysisInput[]): Promise<PhotoAnalysisOutput[]>;
 }
 
 const NativeModule = requireOptionalNativeModule<SwipeVaultNativeModuleSpec>('SwipeVaultNative');
@@ -156,5 +169,12 @@ export const SwipeVaultNative = {
   requestPinWidget: async (): Promise<boolean> => {
     if (!NativeModule) return false;
     return NativeModule.requestPinWidget();
+  },
+
+  analyzePhotos: async (items: PhotoAnalysisInput[]): Promise<PhotoAnalysisOutput[]> => {
+    if (!NativeModule || typeof NativeModule.analyzePhotos !== 'function') {
+      return [];
+    }
+    return NativeModule.analyzePhotos(items);
   },
 };

@@ -53,7 +53,7 @@ function resolveGoogleServicesFile(variant, expectedPackageId) {
 }
 
 const DEFAULT_EAS_PROJECT_ID = 'b615e752-02d7-4b92-9b91-3b95b599888e';
-const DEFAULT_ANDROID_VERSION_CODE = 6;
+const DEFAULT_ANDROID_VERSION_CODE = 7;
 
 module.exports = ({ config }) => {
   const current = VARIANT_CONFIG[APP_VARIANT];

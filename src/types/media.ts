@@ -2,9 +2,22 @@ export type SwipeCategory =
   | 'all'
   | 'photos'
   | 'videos'
+  | 'whatsapp'
   | 'screenshots'
+  | 'old_screenshots'
+  | 'on_this_day'
   | 'large_videos'
   | 'recent';
+
+export interface MonthBucket {
+  key: string;
+  label: string;
+  shortLabel: string;
+  year: number;
+  month: number; // 0-indexed (0 = Jan)
+  startMs: number;
+  endMs: number;
+}
 
 export type MediaItemKind = 'image' | 'video' | 'file';
 
@@ -82,6 +95,7 @@ export interface AppSettings {
   vaultAutoLockOnBackground: boolean;
   defaultGalleryAlbum: string;
   hasCompletedOnboarding: boolean;
+  lastReviewPromptAt: number;
 }
 
 export interface SwipeHistoryEntry {
@@ -100,4 +114,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   vaultAutoLockOnBackground: true,
   defaultGalleryAlbum: 'SwipeVault Picks',
   hasCompletedOnboarding: false,
+  lastReviewPromptAt: 0,
 };
