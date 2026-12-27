@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const pkg = require('./package.json');
 
 const rawVariant = (process.env.APP_VARIANT || 'development').toLowerCase();
 const APP_VARIANT =
@@ -52,7 +53,7 @@ function resolveGoogleServicesFile(variant, expectedPackageId) {
 }
 
 const DEFAULT_EAS_PROJECT_ID = 'b615e752-02d7-4b92-9b91-3b95b599888e';
-const DEFAULT_ANDROID_VERSION_CODE = 2;
+const DEFAULT_ANDROID_VERSION_CODE = 3;
 
 module.exports = ({ config }) => {
   const current = VARIANT_CONFIG[APP_VARIANT];
@@ -129,7 +130,7 @@ module.exports = ({ config }) => {
     owner: 'devajays-team',
     slug: 'filemanager',
     scheme: current.scheme,
-    version: '1.0.0',
+    version: pkg.version,
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'automatic',
@@ -149,6 +150,7 @@ module.exports = ({ config }) => {
     ios: {
       supportsTablet: true,
       bundleIdentifier: current.packageId,
+      buildNumber: String(androidVersionCode),
       infoPlist: {
         NSPhotoLibraryUsageDescription:
           'SwipeVault needs access to your photos and videos so you can swipe to keep, bookmark, organize, and clean up storage offline.',

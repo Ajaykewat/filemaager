@@ -7,6 +7,8 @@ const targetPackage = 'com.swipevault.filemanager.beta';
 const appGradlePath = path.resolve(process.cwd(), 'android', 'app', 'build.gradle');
 
 const hasGoogleServices = fs.existsSync(path.resolve(process.cwd(), 'google-services.json'));
+const appConfig = require('../app.config.js')({ config: {} });
+const expectedVersionCode = appConfig.android.versionCode;
 
 let needsPrebuild = true;
 if (fs.existsSync(appGradlePath)) {
@@ -15,7 +17,7 @@ if (fs.existsSync(appGradlePath)) {
     gradleText.includes(`applicationId '${targetPackage}'`) ||
     gradleText.includes(`applicationId "${targetPackage}"`);
   const hasPerfIfFirebase = !hasGoogleServices || gradleText.includes('firebase-perf');
-  const hasLatestVersionCode = gradleText.includes('versionCode 2');
+  const hasLatestVersionCode = gradleText.includes(`versionCode ${expectedVersionCode}`);
   if (hasPackage && hasPerfIfFirebase && hasLatestVersionCode) {
     needsPrebuild = false;
   }
